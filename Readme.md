@@ -447,12 +447,15 @@ Load data from external sources (API, other services) into your entities:
 ```csharp
 public class UserExtension : IDatabaseExtension<UserModel>
 {
-    public async Task<UserModel> InitializeAsync(Guid userId, CancellationToken ct = default)
+    public async Task<UserModel?> InitializeAsync(Guid userId, CancellationToken ct = default)
     {
         // Fetch from external API, cache, or compute
         return new UserModel { Id = userId, Name = "Loaded from API" };
     }
 }
+
+// Registration
+builder.Services.AddDatabaseExtension<UserModel, UserExtension>();
 ```
 
 ### 2. Use in Query
@@ -465,6 +468,38 @@ var blog = await repo
 
 Console.WriteLine(blog.User?.Name); // "Loaded from API"
 ```
+
+The entity needs the property (`User`, not mapped by EF Core) and a `Guid` or `Guid?` property named after it with
+`Id` (`UserId`) that holds the id to load. A row whose property is already set, or whose id is `null` or
+`Guid.Empty`, is left as it is.
+
+### 3. Loading a Page at Once
+
+A read loads every `.Extension(...)` once for all the rows it returned: one DI scope and one call to
+`InitializeManyAsync` with the distinct ids, and rows with the same id share the loaded object. By default
+`InitializeManyAsync` calls `InitializeAsync` for each distinct id in turn; implement it to load the page in one
+request:
+
+```csharp
+public class UserExtension(IUserApi users) : IDatabaseExtension<UserModel>
+{
+    public Task<UserModel?> InitializeAsync(Guid id, CancellationToken ct = default)
+        => users.GetAsync(id, ct);
+
+    public async Task<IReadOnlyDictionary<Guid, UserModel>> InitializeManyAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+    {
+        var found = await users.GetManyAsync(ids, ct);
+        return found.ToDictionary(u => u.Id);   // ids that are not found are left out
+    }
+}
+```
+
+### Errors
+
+An extension that cannot load fails the read with `InvalidOperationException` instead of leaving the property `null`:
+no `IDatabaseExtension<T>` registered for the property type (also when the read returns no rows), an expression
+that does not select a property of the entity, or no `Guid` `{Property}Id` next to the property.
 
 
 ## :package: Value Objects Support
@@ -761,6 +796,12 @@ Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10
   or `EnableSoftDeleteFilter => false` to keep the old behavior.
 - `RestoreAsync` throws `InvalidOperationException` for an entity that does not implement `ISoftDeletable` before it
   queries, and no longer ignores your other query filters.
+- **`.Extension(...)` fails loudly and loads a page at once** (see *Extension Properties*).
+  A read throws `InvalidOperationException` when no `IDatabaseExtension<T>` is registered for the property, when the
+  expression is not a property of the entity, or when there is no `Guid` `{Property}Id`; in 1.1.x the property stayed
+  `null`. Providers are called once per extension per read with the distinct ids (`InitializeManyAsync`), in one DI
+  scope, instead of once per row in a scope each; existing providers keep working, and can implement
+  `InitializeManyAsync` to load the page in one request.
 - **`UpdateRangeAsync` writes only what the action changed.** In 1.1.x it marked every column of every selected row
   modified, so a concurrent change to another column was overwritten, and its count included rows the action left
   unchanged. It now writes only the changed columns of the changed rows and counts only those.

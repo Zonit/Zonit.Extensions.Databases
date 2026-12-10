@@ -534,93 +534,122 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     }
 
     /// <summary>
-    /// Applies extensions (lazy loading from external services) using AOT-safe approach.
+    /// Loads the <c>.Extension(...)</c> properties of the rows a read returned: for each extension, one DI scope and one
+    /// <see cref="IDatabaseExtension.InitializeManyAsync"/> call with the distinct ids of the rows whose property is
+    /// still null. The provider is resolved even when there are no rows, so a missing registration fails every time.
     /// </summary>
-    private async Task<TEntity> ApplyExtensionsAsync(TEntity entity, CancellationToken cancellationToken)
+    /// <exception cref="InvalidOperationException">
+    /// The expression does not select a settable property with a <c>Guid</c> <c>{Property}Id</c> next to it, or no
+    /// <see cref="IDatabaseExtension{TExtension}"/> is registered for the property type.
+    /// </exception>
+    private async Task ApplyExtensionsAsync(IReadOnlyList<TEntity> entities, CancellationToken cancellationToken)
     {
-        foreach (var extension in State.Extensions)
+        foreach (var expression in State.Extensions)
         {
-            await ApplyExtensionAsync(entity, extension, cancellationToken);
+            var target = ExtensionTarget.For(expression);
+
+            await using var scope = ServiceProvider.CreateAsyncScope();
+            var provider = target.ResolveProvider(scope.ServiceProvider);
+
+            List<(TEntity Entity, Guid Id)>? pending = null;
+            foreach (var entity in entities)
+            {
+                if (target.Property.GetValue(entity) is null
+                    && target.ForeignKey.GetValue(entity) is Guid id
+                    && id != Guid.Empty)
+                {
+                    (pending ??= []).Add((entity, id));
+                }
+            }
+
+            if (pending is null)
+                continue;
+
+            var ids = pending.Select(row => row.Id).Distinct().ToList();
+            var loaded = await provider.InitializeManyAsync(ids, cancellationToken).ConfigureAwait(false);
+
+            // Rows with the same id share the loaded instance.
+            foreach (var (entity, id) in pending)
+            {
+                if (loaded.TryGetValue(id, out var value))
+                    target.Property.SetValue(entity, value);
+            }
         }
-        return entity;
     }
 
-    private async Task<List<TEntity>> ApplyExtensionsAsync(List<TEntity> entities, CancellationToken cancellationToken)
+    /// <summary>
+    /// What an <c>.Extension(x =&gt; x.Property)</c> loads: the property, the <c>Guid</c> <c>{Property}Id</c> that holds
+    /// the id, and how to find the provider. Built once per entity type and property.
+    /// </summary>
+    [RequiresUnreferencedCode("Extension loading reads the entity's properties by reflection.")]
+    [RequiresDynamicCode("Extension loading builds the IDatabaseExtension<T> type of the property.")]
+    private sealed class ExtensionTarget
     {
-        foreach (var entity in entities)
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, ExtensionTarget> Cache = new();
+
+        private readonly string _key;
+        private readonly Type _providerType;
+
+        private ExtensionTarget(PropertyInfo property, PropertyInfo foreignKey)
         {
-            await ApplyExtensionsAsync(entity, cancellationToken);
+            Property = property;
+            ForeignKey = foreignKey;
+            _key = $"Extension:{property.PropertyType.FullName}";
+            _providerType = typeof(IDatabaseExtension<>).MakeGenericType(property.PropertyType);
         }
-        return entities;
-    }
 
-    private async Task ApplyExtensionAsync(
-        TEntity entity,
-        Expression<Func<TEntity, object?>> extensionExpression,
-        CancellationToken cancellationToken)
-    {
-        System.Diagnostics.Debug.WriteLine($"[ApplyExtensionAsync] Starting for {typeof(TEntity).Name}");
+        public PropertyInfo Property { get; }
 
-        // Extract property info from expression
-        if (extensionExpression.Body is not MemberExpression memberExpr)
+        public PropertyInfo ForeignKey { get; }
+
+        public static ExtensionTarget For(Expression<Func<TEntity, object?>> expression)
         {
-            if (extensionExpression.Body is UnaryExpression unaryExpr && unaryExpr.Operand is MemberExpression innerMemberExpr)
+            var body = expression.Body is UnaryExpression { NodeType: ExpressionType.Convert } convert
+                ? convert.Operand
+                : expression.Body;
+
+            if (body is not MemberExpression { Member: PropertyInfo property } member
+                || member.Expression != expression.Parameters[0])
             {
-                memberExpr = innerMemberExpr;
+                throw new InvalidOperationException(
+                    $".Extension({expression}) on {typeof(TEntity).Name} must select a property of the entity, "
+                    + "for example .Extension(x => x.User).");
             }
-            else
+
+            return Cache.GetOrAdd(property.Name, static (name, property) => Create(property), property);
+        }
+
+        private static ExtensionTarget Create(PropertyInfo property)
+        {
+            if (!property.CanWrite)
             {
-                System.Diagnostics.Debug.WriteLine("[ApplyExtensionAsync] Expression body is not MemberExpression - returning");
-                return;
+                throw new InvalidOperationException(
+                    $".Extension(x => x.{property.Name}) on {typeof(TEntity).Name}: the property has no setter.");
             }
+
+            var foreignKey = typeof(TEntity).GetProperty(property.Name + "Id");
+            if (foreignKey is null || (foreignKey.PropertyType != typeof(Guid) && foreignKey.PropertyType != typeof(Guid?)))
+            {
+                throw new InvalidOperationException(
+                    $".Extension(x => x.{property.Name}) on {typeof(TEntity).Name} needs a Guid or Guid? property "
+                    + $"{property.Name}Id that holds the id to load.");
+            }
+
+            return new ExtensionTarget(property, foreignKey);
         }
 
-        var propertyName = memberExpr.Member.Name;
-        var propertyInfo = typeof(TEntity).GetProperty(propertyName);
-
-        if (propertyInfo is null)
-        {
-            System.Diagnostics.Debug.WriteLine($"[ApplyExtensionAsync] PropertyInfo is null for {propertyName} - returning");
-            return;
-        }
-
-        System.Diagnostics.Debug.WriteLine($"[ApplyExtensionAsync] PropertyInfo found: {propertyInfo.PropertyType.Name}");
-
-        if (propertyInfo.GetValue(entity) is not null)
-            return;
-
-        // Get foreign key value
-        var foreignKeyValue = typeof(TEntity).GetProperty(propertyName + "Id")?.GetValue(entity);
-
-        // Handle both Guid and Guid? (nullable) foreign keys
-        // Note: boxed Guid? with value becomes Guid, so 'is Guid' works for both
-        if (foreignKeyValue is not Guid idValue || idValue == Guid.Empty)
-            return;
-
-        // AOT-safe: Resolve extension service via non-generic interface
-        var extensionKey = $"Extension:{propertyInfo.PropertyType.FullName}";
-        await using var scope = ServiceProvider.CreateAsyncScope();
-
-        // Try keyed service first (preferred for AOT)
-        var extensionService = scope.ServiceProvider.GetKeyedService<IDatabaseExtension>(extensionKey);
-
-        if (extensionService is null)
-        {
-            var extensionInterface = typeof(IDatabaseExtension<>).MakeGenericType(propertyInfo.PropertyType);
-            extensionService = scope.ServiceProvider.GetServices<IDatabaseExtension>()
-                .FirstOrDefault(extensionInterface.IsInstanceOfType);
-        }
-
-        if (extensionService is null)
-            return;
-
-        // Call via non-generic interface (AOT-safe)
-        var loadedValue = await extensionService.InitializeAsync(idValue, cancellationToken);
-
-        if (loadedValue is not null)
-        {
-            propertyInfo.SetValue(entity, loadedValue);
-        }
+        /// <summary>
+        /// The provider registered with <c>AddDatabaseExtension</c> (keyed), else an
+        /// <see cref="IDatabaseExtension{TExtension}"/> registered directly.
+        /// </summary>
+        public IDatabaseExtension ResolveProvider(IServiceProvider services)
+            => services.GetKeyedService<IDatabaseExtension>(_key)
+               ?? services.GetService(_providerType) as IDatabaseExtension
+               ?? services.GetServices<IDatabaseExtension>().FirstOrDefault(_providerType.IsInstanceOfType)
+               ?? throw new InvalidOperationException(
+                   $"No IDatabaseExtension<{Property.PropertyType.Name}> is registered for .Extension(x => x.{Property.Name}) "
+                   + $"on {typeof(TEntity).Name}. Register one with "
+                   + $"services.AddDatabaseExtension<{Property.PropertyType.Name}, TImplementation>().");
     }
 
     // === IExecutableQuery Implementation ===
@@ -647,9 +676,9 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
             cancellationToken).ConfigureAwait(false);
 
         // Extensions load external data and do not need the (already disposed) context.
-        if (result is not null && State.Extensions.Count > 0)
+        if (State.Extensions.Count > 0)
         {
-            result = await ApplyExtensionsAsync(result, cancellationToken);
+            await ApplyExtensionsAsync(result is null ? [] : [result], cancellationToken).ConfigureAwait(false);
         }
 
         return result;
@@ -672,13 +701,10 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
             static (query, ct) => query.ToListAsync(ct),
             cancellationToken).ConfigureAwait(false);
 
-        if (result.Count == 0)
-            return result;
-
         // Extensions load external data and do not need the (already disposed) context.
         if (State.Extensions.Count > 0)
         {
-            result = await ApplyExtensionsAsync(result, cancellationToken);
+            await ApplyExtensionsAsync(result, cancellationToken).ConfigureAwait(false);
         }
 
         return result;
