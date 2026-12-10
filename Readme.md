@@ -340,8 +340,32 @@ Inherit from `DatabaseContextBase<T>` to automatically enable EF Core converters
 | `Asset` | `VARBINARY(MAX)` | - | Files with metadata |
 | `IpAddress` (net10.0 only) | `VARCHAR(45)` | 45 | IPv4 / IPv6 in canonical text form |
 | `Country` (net10.0 only) | `CHAR(2)` | 2 | ISO 3166-1 alpha-2 codes (PL, DE) |
+| `Percent` (net10.0 only, 1.1.5) | `DECIMAL(18,4)` | - | Percentages in percent units (VAT, commission, change) |
+| `Slug` (net10.0 only, 1.1.5) | `VARCHAR(120)` | 120 | Validated keys and references (`brent-crude`) |
+| `UserAgent` (net10.0 only, 1.1.5) | `VARCHAR(512)` | 512 | Normalized `User-Agent` header |
 
-`IpAddress` and `Country` come from the net10-only `Zonit.Extensions` 10.0 line, so their conventions exist only in the net10.0 build. Their reads are lenient: a stored value that does not parse, including a `CHAR(2)` column's padded empty value, reads as `Empty` instead of failing the query.
+`IpAddress`, `Country`, `Percent`, `Slug` and `UserAgent` come from the net10-only `Zonit.Extensions` 10.0 line, so their conventions exist only in the net10.0 build. Their reads never fail the query:
+
+- `IpAddress`, `Country` and `Slug`: a stored value that does not parse, including a `CHAR(2)` column's padded empty value, reads as `Empty`. A `Slug` is never repaired: `"Gold"` reads as `Empty`, not as `"gold"`.
+- `UserAgent` reads through `UserAgent.FromHeader`, so a raw header stored before the column held a `UserAgent` is normalized instead of rejected.
+- `Percent` has no `Empty`: `default` is 0 %, and an absent value is `Percent?`, a `NULL` column kept apart from 0. A stored value with more than 4 decimals is rounded.
+
+#### Overriding a convention, keeping an existing column
+
+Explicit configuration of a `Percent`, `Slug` or `UserAgent` property wins over its convention, whether it is written before or after `base.OnModelCreating(modelBuilder)`. When you switch a property that already has a column to one of these types, keep the column as it is through explicit configuration. Do not let a migration convert it: altering the column rewrites every existing row (and `nvarchar` → `varchar` loses characters outside the column's code page).
+
+```csharp
+// Affiliations: Click.UserAgent stays nvarchar(max)
+modelBuilder.Entity<Click>().Property(c => c.UserAgent).HasColumnType("nvarchar(max)");
+
+// Identity: the session's UserAgent stays nvarchar(512)
+modelBuilder.Entity<Session>().Property(s => s.UserAgent).IsUnicode();
+
+// A percentage that is decimal(5,2) today
+modelBuilder.Entity<Affiliate>().Property(a => a.Commission).HasPrecision(5, 2);
+```
+
+`dotnet ef migrations has-pending-model-changes` then reports no change for those columns. The value objects mapped before 1.1.5 (`Title`, `Url`, `IpAddress`, `Country`, ...) keep their precedence: `DatabaseContextBase` re-applies their conventions over configuration written before the base call, so configure those after it.
 
 `Url` reads absolute and relative URLs back as stored, with the rule `Url.TryCreate(value, allowRelative: true, ...)` applies; a stored value that does not parse reads as `Url.Empty` instead of failing the query. Up to 1.1.4 a relative URL, which `Url.TryCreate`, the implicit conversion from `string` and the JSON reader accept, failed the query on read.
 

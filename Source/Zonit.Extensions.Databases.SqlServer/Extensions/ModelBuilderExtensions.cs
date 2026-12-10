@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using System;
 using System.Collections.Generic;
@@ -204,6 +205,13 @@ public static class ModelBuilderExtensions
     /// Configures global value converters for all Zonit Value Objects.
     /// Call this method in your DbContext's OnModelCreating or ConfigureConventions.
     /// </summary>
+    /// <remarks>
+    /// On net10.0, <c>Percent</c> (<c>decimal(18,4)</c>; <c>Percent?</c> is a NULL column), <c>Slug</c>
+    /// (<c>varchar(120)</c>) and <c>UserAgent</c> (<c>varchar(512)</c>) are mapped by convention: explicit
+    /// configuration of such a property (a converter, a length, Unicode, a precision, a column type) wins, whether it is
+    /// written before or after this call. The other value objects are configured explicitly here, so this call replaces
+    /// what was configured for them before it.
+    /// </remarks>
     /// <param name="modelBuilder">The ModelBuilder instance.</param>
     /// <returns>The ModelBuilder instance for chaining.</returns>
     public static ModelBuilder UseZonitValueObjects(this ModelBuilder modelBuilder)
@@ -294,6 +302,31 @@ public static class ModelBuilderExtensions
                     property.SetIsFixedLength(true);
                     property.SetIsUnicode(false);
                 }
+                // Mapped since 1.1.5, by convention: explicit configuration of the property wins (see MapByConvention).
+                else if (property.ClrType == typeof(Percent) || property.ClrType == typeof(Percent?))
+                {
+                    MapByConvention(property, new PercentConverter(), static builder =>
+                    {
+                        builder.HasPrecision(Percent.Precision); // decimal(18,4)
+                        builder.HasScale(Percent.Scale);
+                    });
+                }
+                else if (property.ClrType == typeof(Slug))
+                {
+                    MapByConvention(property, new SlugConverter(), static builder =>
+                    {
+                        builder.HasMaxLength(Slug.MaxLength); // varchar(120)
+                        builder.IsUnicode(false);
+                    });
+                }
+                else if (property.ClrType == typeof(UserAgent))
+                {
+                    MapByConvention(property, new UserAgentConverter(), static builder =>
+                    {
+                        builder.HasMaxLength(UserAgent.MaxLength); // varchar(512)
+                        builder.IsUnicode(false);
+                    });
+                }
 #endif
             }
         }
@@ -301,10 +334,37 @@ public static class ModelBuilderExtensions
         return modelBuilder;
     }
 
+#if NET10_0_OR_GREATER
+    /// <summary>
+    /// Maps a property of a value object added in 1.1.5 (<see cref="Percent"/>, <see cref="Slug"/>,
+    /// <see cref="UserAgent"/>) with the convention configuration source, so what the application configures
+    /// explicitly (a converter, a length, Unicode, a precision, a column type) wins, whether it is written before or
+    /// after <c>base.OnModelCreating</c>. A property that already has a converter, from
+    /// <see cref="UseZonitValueObjectConventions"/> or from the application, is left as it is.
+    /// </summary>
+    private static void MapByConvention(
+        IMutableProperty property,
+        ValueConverter converter,
+        Action<IConventionPropertyBuilder> configureColumn)
+    {
+        if (property.GetValueConverter() is not null || property.GetProviderClrType() is not null)
+            return;
+
+        var builder = ((IConventionProperty)property).Builder;
+        if (builder.HasConversion(converter) is not null)
+            configureColumn(builder);
+    }
+#endif
+
     /// <summary>
     /// Configures conventions for Zonit Value Objects using EF Core 7+ ConfigureConventions.
     /// Use this in your DbContext's ConfigureConventions method for automatic configuration.
     /// </summary>
+    /// <remarks>
+    /// Configuration of a property in <c>OnModelCreating</c> wins over these conventions. On net10.0 this also maps
+    /// <c>Percent</c> and <c>Percent?</c> (<c>decimal(18,4)</c>), <c>Slug</c> (<c>varchar(120)</c>) and
+    /// <c>UserAgent</c> (<c>varchar(512)</c>).
+    /// </remarks>
     /// <param name="configurationBuilder">The ModelConfigurationBuilder instance.</param>
     public static void UseZonitValueObjectConventions(this ModelConfigurationBuilder configurationBuilder)
     {
@@ -390,6 +450,28 @@ public static class ModelBuilderExtensions
             .AreFixedLength()
             .AreUnicode(false);
         // Country stored as char(2)
+
+        // Percent and Percent?: one converter for both (EF Core never passes null to it), so a Percent? property gets a
+        // NULL column with no stand-in value.
+        configurationBuilder
+            .Properties<Percent>()
+            .HaveConversion<PercentConverter>()
+            .HavePrecision(Percent.Precision, Percent.Scale);
+        // Percent stored as decimal(18,4)
+
+        configurationBuilder
+            .Properties<Slug>()
+            .HaveConversion<SlugConverter>()
+            .HaveMaxLength(Slug.MaxLength)
+            .AreUnicode(false);
+        // Slug stored as varchar(120)
+
+        configurationBuilder
+            .Properties<UserAgent>()
+            .HaveConversion<UserAgentConverter>()
+            .HaveMaxLength(UserAgent.MaxLength)
+            .AreUnicode(false);
+        // UserAgent stored as varchar(512)
 #endif
     }
 }
@@ -626,5 +708,55 @@ public class CountryConverter : ValueConverter<Country, string>
 
     private static Country Read(string? value)
         => Country.TryCreate(value, out var country) ? country : Country.Empty;
+}
+
+/// <summary>
+/// Value converter for <see cref="Percent"/> (net10.0 only). Stores <see cref="Percent.Value"/> (percent units),
+/// mapped to <c>decimal(18,4)</c> (<see cref="Percent.Precision"/>, <see cref="Percent.Scale"/>). Serves
+/// <c>Percent</c> and <c>Percent?</c> alike: EF Core never passes null to a converter, so a <c>Percent?</c> property is a
+/// NULL column, with no stand-in value. The constructor never throws; a value with more than 4 decimals is rounded.
+/// </summary>
+public class PercentConverter : ValueConverter<Percent, decimal>
+{
+    public PercentConverter()
+        : base(
+            v => v.Value,
+            v => new Percent(v))
+    {
+    }
+}
+
+/// <summary>
+/// Value converter for <see cref="Slug"/> (net10.0 only). Stores the slug, mapped to <c>varchar(120)</c>. Reads
+/// leniently: a stored value that is not a valid slug (<c>"Gold"</c>, a trailing space) reads as
+/// <see cref="Slug.Empty"/> instead of failing the query; nothing is repaired.
+/// </summary>
+public class SlugConverter : ValueConverter<Slug, string>
+{
+    public SlugConverter()
+        : base(
+            v => v.Value,
+            v => Read(v))
+    {
+    }
+
+    private static Slug Read(string value)
+        => Slug.TryCreate(value, out var slug) ? slug : Slug.Empty;
+}
+
+/// <summary>
+/// Value converter for <see cref="UserAgent"/> (net10.0 only). Stores the normalized header, mapped to
+/// <c>varchar(512)</c>. Reads through <see cref="UserAgent.FromHeader(string)"/>, which is lenient and idempotent:
+/// a normalized value comes back unchanged, and a raw header written before the column held a <c>UserAgent</c> is
+/// normalized instead of failing the query.
+/// </summary>
+public class UserAgentConverter : ValueConverter<UserAgent, string>
+{
+    public UserAgentConverter()
+        : base(
+            v => v.Value,
+            v => UserAgent.FromHeader(v))
+    {
+    }
 }
 #endif
