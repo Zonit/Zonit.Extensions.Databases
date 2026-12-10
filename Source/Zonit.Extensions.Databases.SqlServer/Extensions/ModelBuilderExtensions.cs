@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using System;
 using System.Collections.Generic;
@@ -13,9 +14,34 @@ namespace Zonit.Extensions.Databases.SqlServer.Extensions;
 public static class ModelBuilderExtensions
 {
     /// <summary>
-    /// Automatically ignores extension properties (properties ending with "Model" that have corresponding "Id" property).
-    /// This eliminates the need for [NotMapped] attribute on extension properties.
+    /// Ignores extension properties, so they need no <c>[NotMapped]</c> attribute. An extension property is a
+    /// class-typed property <c>X</c> next to an <c>XId</c> property (for example <c>UserModel? User</c> and
+    /// <c>Guid? UserId</c>) whose type the application does not map itself.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>X</c> + <c>XId</c> is also EF Core's own pattern for a reference navigation and its foreign key
+    /// (<c>Post.Blog</c> + <c>Post.BlogId</c>), so a property is not ignored when its type is mapped by the application:
+    /// </para>
+    /// <list type="bullet">
+    /// <item>an entity type with a <c>DbSet</c> property on the context;</item>
+    /// <item>an entity type configured with <c>modelBuilder.Entity&lt;T&gt;()</c> or an
+    /// <c>IEntityTypeConfiguration&lt;T&gt;</c> before this method runs;</item>
+    /// <item>an owned type (<c>[Owned]</c>, <c>modelBuilder.Owned&lt;T&gt;()</c>, or <c>OwnsOne</c>/<c>OwnsMany</c>
+    /// configured before this method runs).</item>
+    /// </list>
+    /// <para>
+    /// A type EF Core only found through the property itself is treated as an extension model and the property is
+    /// ignored, as before. <see cref="DatabaseContextBase"/> calls this method at the start of its
+    /// <c>OnModelCreating</c>, so configuration written before <c>base.OnModelCreating(modelBuilder)</c> is seen.
+    /// To keep a navigation the rules above do not cover, configure it explicitly (<c>HasOne</c>) after the base call;
+    /// to ignore a property they keep, use <c>[NotMapped]</c> or <c>Ignore</c>.
+    /// </para>
+    /// <para>
+    /// Up to 1.1.4 every such property was ignored, real navigations included: no foreign key was created and the
+    /// navigation could not be loaded.
+    /// </para>
+    /// </remarks>
     /// <param name="modelBuilder">The ModelBuilder instance.</param>
     /// <returns>The ModelBuilder instance for chaining.</returns>
     /// <example>
@@ -62,10 +88,12 @@ public static class ModelBuilderExtensions
                     var propertyType = property.PropertyType;
                     var underlyingType = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
 
-                    // Ignore if it's a class (not a value type, not a primitive, not a built-in type)
+                    // Ignore if it's a class (not a value type, not a primitive, not a built-in type) that the
+                    // application does not map itself: X + XId to a mapped type is a navigation and its foreign key.
                     if (underlyingType.IsClass &&
                         underlyingType != typeof(string) &&
-                        !underlyingType.IsPrimitive)
+                        !underlyingType.IsPrimitive &&
+                        !IsMappedByApplication(modelBuilder.Model, underlyingType))
                     {
                         modelBuilder.Entity(clrType).Ignore(propertyName);
                     }
@@ -74,6 +102,30 @@ public static class ModelBuilderExtensions
         }
 
         return modelBuilder;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="type"/> is mapped by the application rather than only discovered by EF Core: an owned
+    /// type, or an entity type added by a <c>DbSet</c> property (data annotation source) or by explicit configuration.
+    /// EF Core also adds the type of every navigation-like property as an entity type, by convention; an extension
+    /// model is one of those, so the convention source alone does not count.
+    /// </summary>
+    /// <remarks>
+    /// Owned types are found as entity types too: by the time this method runs, EF Core has added the type of
+    /// the property as an owned entity type when it is marked owned (<c>[Owned]</c> or <c>Owned&lt;T&gt;()</c>).
+    /// </remarks>
+    private static bool IsMappedByApplication(IMutableModel model, Type type)
+    {
+        foreach (var entityType in model.FindEntityTypes(type))
+        {
+            if (entityType.IsOwned())
+                return true;
+
+            if (((IConventionEntityType)entityType).GetConfigurationSource() != ConfigurationSource.Convention)
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>

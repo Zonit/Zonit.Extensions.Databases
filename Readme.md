@@ -72,6 +72,25 @@ public class Blog
 }
 ```
 
+`IgnoreExtensionProperties()` (on by default in `DatabaseContextBase`) ignores a class-typed property `X` next to an
+`XId` property when the application does not map `X`'s type itself. `X` + `XId` is also EF Core's pattern for a
+navigation and its foreign key (`Post.Blog` + `Post.BlogId`), so the property is kept when its type:
+
+- has a `DbSet` on the context,
+- is configured with `modelBuilder.Entity<T>()` or an `IEntityTypeConfiguration<T>` before `base.OnModelCreating(modelBuilder)`,
+- or is an owned type (`[Owned]`, `modelBuilder.Owned<T>()`, or `OwnsOne`/`OwnsMany` before the base call).
+
+A type EF Core only found through the property itself, such as `UserModel` above, is an extension model and the
+property is ignored. To keep another navigation, configure it with `HasOne` after the base call; to ignore a property
+these rules keep, use `[NotMapped]` or `Ignore`.
+
+Up to 1.1.4 every such pair was ignored, real navigations included (no foreign key, navigation never loaded). On
+upgrade such a navigation becomes a relationship: a foreign key on `XId` and an index, so EF Core reports pending
+model changes (`dotnet ef migrations has-pending-model-changes`) and EF Core 9+ refuses to migrate until there is a
+migration for it. Either add that migration (the foreign key cannot be created while an `XId` points at a missing
+row; existing rows are not changed), or keep the old mapping with `[NotMapped]` on the navigation or
+`modelBuilder.Entity<Post>().Ignore(p => p.Blog)`.
+
 ### 3. DbContext Configuration (Simplified!)
 
 ```csharp

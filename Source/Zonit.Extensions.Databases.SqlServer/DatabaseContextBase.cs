@@ -20,6 +20,9 @@ public abstract class DatabaseContextBase(DbContextOptions options) : DbContext(
     /// <summary>
     /// Gets whether extension properties should be automatically ignored (no [NotMapped] needed).
     /// Default is true. Override and return false to disable automatic ignoring.
+    /// <see cref="ModelBuilderExtensions.IgnoreExtensionProperties"/> describes which properties count: a navigation to
+    /// a type the application maps (a <c>DbSet</c>, explicit configuration before <c>base.OnModelCreating</c>, or an
+    /// owned type) is kept.
     /// </summary>
     protected virtual bool AutoIgnoreExtensionProperties => true;
 
@@ -78,6 +81,9 @@ public abstract class DatabaseContextBase<TContext> : DbContext where TContext :
     /// <summary>
     /// Gets whether extension properties should be automatically ignored (no [NotMapped] needed).
     /// Default is true. Override and return false to disable automatic ignoring.
+    /// <see cref="ModelBuilderExtensions.IgnoreExtensionProperties"/> describes which properties count: a navigation to
+    /// a type the application maps (a <c>DbSet</c>, explicit configuration before <c>base.OnModelCreating</c>, or an
+    /// owned type) is kept.
     /// </summary>
     protected virtual bool AutoIgnoreExtensionProperties => true;
 
