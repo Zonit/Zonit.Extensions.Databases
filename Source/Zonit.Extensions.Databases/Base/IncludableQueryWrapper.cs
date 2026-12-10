@@ -11,7 +11,7 @@ namespace Zonit.Extensions.Databases;
 /// </remarks>
 /// <typeparam name="TEntity">The root entity type.</typeparam>
 /// <typeparam name="TProperty">The type of the included property.</typeparam>
-internal sealed class IncludableQueryWrapper<TEntity, TProperty> : IIncludableQuery<TEntity, TProperty>
+internal sealed class IncludableQueryWrapper<TEntity, TProperty> : IIncludableQuery<TEntity, TProperty>, ISoftDeleteRangeProvider<TEntity>
     where TEntity : class
 {
     private readonly QueryBuilderBase<TEntity> _queryBuilder;
@@ -181,9 +181,11 @@ internal sealed class IncludableQueryWrapper<TEntity, TProperty> : IIncludableQu
     public Task<int?> UpdateRangeAsync(Action<TEntity> updateAction, CancellationToken cancellationToken = default)
         => _queryBuilder.UpdateRangeAsync(updateAction, cancellationToken);
 
-    public Task<int> DeleteRangeAsync(DeleteMode mode = DeleteMode.Hard, CancellationToken cancellationToken = default)
-        => _queryBuilder.DeleteRangeAsync(mode, cancellationToken);
+    public Task<int> DeleteRangeAsync(CancellationToken cancellationToken = default)
+        => _queryBuilder.DeleteRangeAsync(cancellationToken);
 
-    public Task<int> DeleteRangeAsync(CancellationToken cancellationToken)
-        => _queryBuilder.DeleteRangeAsync(DeleteMode.Hard, cancellationToken);
+    // === ISoftDeleteRangeProvider (delegates to underlying builder, which checks the entity type) ===
+
+    Task<int> ISoftDeleteRangeProvider<TEntity>.SoftDeleteRangeAsync(CancellationToken cancellationToken)
+        => ((ISoftDeleteRangeProvider<TEntity>)_queryBuilder).SoftDeleteRangeAsync(cancellationToken);
 }

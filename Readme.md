@@ -38,7 +38,7 @@ The package major tracks .NET and EF Core:
 - **Table Naming Convention** - `SetPrefix("Schema", "Prefix")` for automatic table configuration
 - **Extension Properties Convention** - Automatic in `DatabaseContextBase` (no manual call needed)
 - **Protected Context Access** - `CreateContextAsync()` and `ContextFactory` for custom queries
-- **Explicit Delete Mode** - `DeleteAsync()` / `DeleteRangeAsync()` remove rows; `DeleteMode.Soft` marks `ISoftDeletable` rows instead
+- **Explicit Soft Delete** - `DeleteAsync()` / `DeleteRangeAsync()` remove rows; `SoftDeleteAsync()` / `SoftDeleteRangeAsync()` mark `ISoftDeletable` rows deleted and do not compile for other entities
 - **Soft-Delete Query Filter** - Soft-deleted rows are hidden by a named EF Core query filter; `WithDeleted()` / `OnlyDeleted()` per query
 - **Split Queries When Needed** - Queries that load collections are split; `AsSingleQuery()` / `AsSplitQuery()` per query
 - **Value Objects Support** - Automatic EF Core converters for `Title`, `Price`, `Culture`, etc.
@@ -326,25 +326,26 @@ await repo.UpdateAsync(blog);
 ### Delete
 
 ```csharp
-// Removes the row (the default, also for an ISoftDeletable entity)
+// Removes the row, also of an ISoftDeletable entity
 await repo.DeleteAsync(blogId);
 // or
 await repo.DeleteAsync(blog);
 
-// Soft delete: sets DeletedAt and calls OnSoftDelete; needs an ISoftDeletable entity
-await repo.DeleteAsync(blogId, DeleteMode.Soft);
+// Soft delete: sets DeletedAt and calls OnSoftDelete; compiles only for an ISoftDeletable entity
+await repo.SoftDeleteAsync(blogId);
+// or
+await repo.SoftDeleteAsync(blog);
 ```
 
-A delete removes the row unless the call asks for `DeleteMode.Soft`. A hard delete removes the row and its owned
-types; rows that reference it follow the database's delete rule (cascade, set null, or an error for a restricted
-relationship), whether or not they were loaded with `Include`. A soft delete writes only `DeletedAt` and what
-`OnSoftDelete` changes. `DeleteMode.Soft` on an entity that does not implement `ISoftDeletable` throws
-`ArgumentException`.
+`DeleteAsync` always removes the row and its owned types; rows that reference it follow the database's delete rule
+(cascade, set null, or an error for a restricted relationship), whether or not they were loaded with `Include`.
+`SoftDeleteAsync` keeps the row and writes only `DeletedAt` and what `OnSoftDelete` changes. It exists only for
+entities that implement `ISoftDeletable`: on any other entity the call does not compile.
 
 ### Bulk Update and Delete
 
-`UpdateRangeAsync` and `DeleteRangeAsync` affect the rows the query selects, ordering and paging included: the same
-rows `ToListAsync` returns.
+`UpdateRangeAsync`, `DeleteRangeAsync` and `SoftDeleteRangeAsync` affect the rows the query selects, ordering and
+paging included: the same rows `ToListAsync` returns.
 
 ```csharp
 // Every matching row
@@ -353,8 +354,8 @@ await repo.Where(x => x.Created < cutoff).DeleteRangeAsync();
 // Keep the 100 newest blogs, delete the rest
 await repo.OrderByDescending(x => x.Created).Skip(100).DeleteRangeAsync();
 
-// Soft-delete the matching rows instead (ISoftDeletable entities)
-await repo.Where(x => x.Created < cutoff).DeleteRangeAsync(DeleteMode.Soft);
+// Soft-delete the matching rows instead (ISoftDeletable entities only)
+await repo.Where(x => x.Created < cutoff).SoftDeleteRangeAsync();
 
 // The 50 oldest drafts
 await repo.Where(x => x.IsDraft).OrderBy(x => x.Created).Take(50).UpdateRangeAsync(x => x.IsArchived = true);
@@ -365,14 +366,16 @@ ignored here and every row matching the filter was affected.
 
 `UpdateRangeAsync` loads the selected rows, runs the action on each and saves through the change tracker: only the
 columns the action changes are written, only for the rows it changes, and the result is the number of rows changed
-(`null` when none). `DeleteRangeAsync` runs one `DELETE` in the database without loading the rows. With
-`DeleteMode.Soft` it loads the selected rows instead, sets `DeletedAt` and calls `OnSoftDelete` on each that is not
-deleted yet, and returns how many it marked.
+(`null` when none). `DeleteRangeAsync` runs one `DELETE` in the database without loading the rows, also for
+`ISoftDeletable` entities. `SoftDeleteRangeAsync` loads the selected rows instead, sets `DeletedAt` and calls
+`OnSoftDelete` on each that is not deleted yet, saves only when there is one, and returns how many it marked. It
+selects as a read does, so a page is a page of the rows that are not deleted yet; `DeleteRangeAsync` bypasses the
+soft-delete filter, so its page counts soft-deleted rows too (see the table below).
 
 ### Soft Delete with ISoftDeletable
 
-Implement `ISoftDeletable` on entities that can be marked deleted instead of removed, and ask for it with
-`DeleteMode.Soft`:
+Implement `ISoftDeletable` on entities that can be marked deleted instead of removed, and mark them with
+`SoftDeleteAsync`:
 
 ```csharp
 // Entity implements interface with optional custom logic
@@ -394,9 +397,12 @@ public class Blog : ISoftDeletable
 }
 
 // Sets DeletedAt and calls OnSoftDelete()
-await repo.DeleteAsync(blogId, DeleteMode.Soft);
+await repo.SoftDeleteAsync(blogId);
 
-// Removes the row: the default, whatever the entity implements
+// The same for every row the query selects
+await repo.Where(x => x.Status == "spam").SoftDeleteRangeAsync();
+
+// Removes the row, whatever the entity implements
 await repo.DeleteAsync(blogId);
 
 // Restore (clears DeletedAt)
@@ -404,13 +410,18 @@ await repo.RestoreAsync(blogId);
 ```
 
 **Delete behavior:**
-| Entity Type | `DeleteMode.Hard` (default) | `DeleteMode.Soft` |
-|-------------|-----------------------------|-------------------|
+| Entity Type | `DeleteAsync` / `DeleteRangeAsync` | `SoftDeleteAsync` / `SoftDeleteRangeAsync` |
+|-------------|------------------------------------|--------------------------------------------|
 | Implements `ISoftDeletable` | Hard delete (removes from DB) | Soft delete (sets `DeletedAt`, calls `OnSoftDelete()`) |
-| Does NOT implement `ISoftDeletable` | Hard delete | `ArgumentException` |
+| Does NOT implement `ISoftDeletable` | Hard delete | Does not compile (`CS0311`) |
 
-The same applies to `DeleteRangeAsync(DeleteMode.Soft)`. Up to 1.1.x the default was a soft delete for
-`ISoftDeletable` entities; see *Upgrading to 11.0* below.
+`SoftDeleteAsync` and `SoftDeleteRangeAsync` are extension methods (`SoftDeleteExtensions`) on `IDatabaseRepository<T>`
+and the query interfaces, so they work on your own repository interface (`IBlogRepository : IDatabaseRepository<Blog>`)
+and after `Where`, `Include`, `OrderBy`, `Skip` and `Take`. They call the provider through `ISoftDeleteProvider<T>` and
+`ISoftDeleteRangeProvider<T>`, which the SQL Server repositories implement; on another implementation they throw
+`NotSupportedException`. A mock of your repository interface needs that interface too (Moq:
+`mock.As<ISoftDeleteProvider<Blog>>()`). Up to 1.1.x `DeleteAsync` soft-deleted `ISoftDeletable` entities; see
+*Upgrading to 11.0* below.
 
 ### Soft-Deleted Rows Are Hidden
 
@@ -442,10 +453,10 @@ soft-deleted rows too. Your other query filters keep applying.
 | `UpdateRangeAsync` | Same as the fluent reads |
 | `RestoreAsync` | Found and restored |
 | `DeleteAsync(id)` | Found and removed |
-| `DeleteAsync(id, DeleteMode.Soft)` | Found; returns `false` and keeps `DeletedAt` |
+| `SoftDeleteAsync(id)` | Found; returns `false` and keeps `DeletedAt` |
 | `UpsertAsync` | Found and overwritten, `DeletedAt` included (a `null` one restores the row) |
-| `DeleteRangeAsync` | Deleted with the other matching rows (a permanent delete); `OnlyDeleted()` limits it to them |
-| `DeleteRangeAsync(DeleteMode.Soft)` | Same as the fluent reads; already deleted rows keep their `DeletedAt` |
+| `DeleteRangeAsync` | Deleted with the other matching rows (a permanent delete; `Skip`/`Take` count them too); `OnlyDeleted()` limits it to them |
+| `SoftDeleteRangeAsync` | Same as the fluent reads, paging included; already deleted rows keep their `DeletedAt` and are not counted |
 
 The methods that find soft-deleted rows ignore only the `"SoftDelete"` filter: a tenant filter still applies, so
 `RestoreAsync` cannot restore a row of another tenant.
@@ -835,21 +846,24 @@ Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10
   The result is an empty list when no rows match: remove `?? []`, `?? new List<T>()` and `is null` / `!= null` checks
   on it, and replace "not found" branches with `Count == 0`. A library compiled against 1.1.x still binds to the old
   methods, which now return an empty list.
-- **A delete is a hard delete unless the call asks for a soft one.** In 1.1.x `DeleteAsync` soft-deleted every
+- **`DeleteAsync` always deletes; a soft delete is `SoftDeleteAsync`.** In 1.1.x `DeleteAsync` soft-deleted every
   `ISoftDeletable` entity unless the call passed `forceDelete: true`. In 11.0 `DeleteAsync` and `DeleteRangeAsync`
-  take `DeleteMode mode = DeleteMode.Hard`, and `DeleteMode.Soft` sets `DeletedAt` and calls `OnSoftDelete` (it throws
-  `ArgumentException` for an entity that does not implement `ISoftDeletable`). Reads still hide soft-deleted rows.
+  always remove the rows, also of `ISoftDeletable` entities, and take only the entity or the key and a
+  `CancellationToken`. The new `SoftDeleteAsync` and `SoftDeleteRangeAsync` set `DeletedAt` and call `OnSoftDelete`;
+  they are extension methods that compile only for `ISoftDeletable` entities (see
+  [Soft Delete with ISoftDeletable](#soft-delete-with-isoftdeletable)). Reads still hide soft-deleted rows.
 
   | 1.1.x | 11.0 |
   |-------|------|
-  | `DeleteAsync(x)` on an `ISoftDeletable` entity (soft) | `DeleteAsync(x, DeleteMode.Soft)` |
+  | `DeleteAsync(x)` on an `ISoftDeletable` entity (soft) | `SoftDeleteAsync(x)` |
   | `DeleteAsync(x, forceDelete: true)` / `DeleteAsync(x, true)` | `DeleteAsync(x)` |
   | `DeleteAsync(x)` on any other entity | unchanged |
-  | `DeleteRangeAsync()` (always hard) | unchanged; `DeleteRangeAsync(DeleteMode.Soft)` is new |
+  | `DeleteRangeAsync()` (always hard) | unchanged; `SoftDeleteRangeAsync()` is new |
 
   Calls that pass `forceDelete`, by name or by position, no longer compile. **`DeleteAsync(x)` on an `ISoftDeletable`
-  entity still compiles and now removes the row**: search for `DeleteAsync(` on those entities and add
-  `DeleteMode.Soft` where the row should stay.
+  entity still compiles and now removes the row**: search for `DeleteAsync(` on those entities and change it to
+  `SoftDeleteAsync(` where the row should stay. A mock of a repository interface needs `ISoftDeleteProvider<T>` for
+  `SoftDeleteAsync` (Moq: `mock.As<ISoftDeleteProvider<Blog>>()`).
 - **Unused public types are removed**: `Context<TContext>`, `IContext<TContext>`, `IContextBase` and `ContextBase`
   (and the `Context<TContext>` service `AddDbSqlServer` registered), `RepositoryAttribute`, and the
   `Zonit.Extensions.Databases.Accessors` namespace with its source generators, which were never packed.
@@ -886,9 +900,8 @@ Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10
   `OptionsValidationException` instead of `InvalidOperationException`.
 - **Soft-deleted rows are hidden** in contexts deriving from `DatabaseContextBase` (see
   [Soft-Deleted Rows Are Hidden](#soft-deleted-rows-are-hidden)): reads and `GetByIdAsync` no longer return them, and
-  `DeleteAsync(id, DeleteMode.Soft)` returns `false` for a row that is already soft-deleted (a hard `DeleteAsync(id)`
-  removes it). Use `WithDeleted()` where you need them,
-  or `EnableSoftDeleteFilter => false` to keep the old behavior.
+  `SoftDeleteAsync(id)` returns `false` for a row that is already soft-deleted (`DeleteAsync(id)` removes it). Use
+  `WithDeleted()` where you need them, or `EnableSoftDeleteFilter => false` to keep the old behavior.
 - `RestoreAsync` throws `InvalidOperationException` for an entity that does not implement `ISoftDeletable` before it
   queries, and no longer ignores your other query filters.
 - **`.Extension(...)` fails loudly and loads a page at once** (see *Extension Properties*).
@@ -909,7 +922,9 @@ Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10
 - **Connection string**: `Raw` and `Port` are now used, and an invalid keyword in `Parameters` fails at startup.
 - **Microsoft.Data.SqlClient 7**: Entra ID authentication needs `Microsoft.Data.SqlClient.Extensions.Azure`.
 - `IFilterableQuery<TEntity>` has new members (`AsSingleQuery`, `AsSplitQuery`, `WithDeleted`, `OnlyDeleted`), which
-  a custom implementation must add.
+  a custom implementation must add. A custom `IDatabaseRepository<TEntity>` or query implements `ISoftDeleteProvider<TEntity>`
+  or `ISoftDeleteRangeProvider<TEntity>` to support `SoftDeleteAsync`/`SoftDeleteRangeAsync`; without it they throw
+  `NotSupportedException`.
 
 EF Core 11 changes that concern your own code rather than this library (see the
 [EF Core 11 breaking changes](https://learn.microsoft.com/en-us/ef/core/what-is-new/ef-core-11.0/breaking-changes)):

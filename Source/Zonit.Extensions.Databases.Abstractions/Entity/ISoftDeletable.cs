@@ -5,13 +5,15 @@ namespace Zonit.Extensions.Databases;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A delete removes the row unless the call asks for a soft delete: <c>DeleteAsync(entity, DeleteMode.Soft)</c>,
-/// <c>DeleteAsync(id, DeleteMode.Soft)</c> or <c>DeleteRangeAsync(DeleteMode.Soft)</c> set <see cref="DeletedAt"/> and
-/// call <see cref="OnSoftDelete"/>. Reads hide soft-deleted rows (the <c>"SoftDelete"</c> query filter);
+/// <c>SoftDeleteAsync(entity)</c>, <c>SoftDeleteAsync(id)</c> and <c>SoftDeleteRangeAsync()</c>
+/// (<see cref="SoftDeleteExtensions"/>) set <see cref="DeletedAt"/> and call <see cref="OnSoftDelete"/>; they compile
+/// only for entities that implement this interface. <c>DeleteAsync</c> and <c>DeleteRangeAsync</c> always remove the
+/// row, also of these entities. Reads hide soft-deleted rows (the <c>"SoftDelete"</c> query filter);
 /// <c>WithDeleted()</c> and <c>OnlyDeleted()</c> show them, and <c>RestoreAsync</c> clears <see cref="DeletedAt"/>.
 /// </para>
 /// <para>
-/// Up to 1.1.x <c>DeleteAsync</c> soft-deleted these entities by default. In 11.0 the default is a hard delete.
+/// Up to 1.1.x <c>DeleteAsync</c> soft-deleted these entities unless the call passed <c>forceDelete: true</c>. In 11.0
+/// <c>DeleteAsync(entity)</c> still compiles and removes the row: call <c>SoftDeleteAsync</c> where it should stay.
 /// </para>
 /// <para>
 /// Override <see cref="OnSoftDelete"/> to add custom logic (e.g., change status, clear relationships).
@@ -33,8 +35,8 @@ namespace Zonit.Extensions.Databases;
 /// }
 /// 
 /// // Usage:
-/// await repo.DeleteAsync(blog, DeleteMode.Soft);  // Soft delete (sets DeletedAt + calls OnSoftDelete)
-/// await repo.DeleteAsync(blog);                   // Hard delete (permanent removal)
+/// await repo.SoftDeleteAsync(blog);  // Soft delete (sets DeletedAt + calls OnSoftDelete)
+/// await repo.DeleteAsync(blog);      // Hard delete (permanent removal)
 /// </code>
 /// </example>
 public interface ISoftDeletable

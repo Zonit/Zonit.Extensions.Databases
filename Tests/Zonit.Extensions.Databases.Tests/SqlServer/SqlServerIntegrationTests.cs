@@ -78,6 +78,44 @@ public sealed class SqlServerIntegrationTests
     }
 
     [SqlServerFact]
+    public async Task SoftDeleteRange_OrderBySkipTake_MarksThatPageOfTheRowsNotDeletedYet()
+    {
+        using var database = new SqlServerTestDatabase();
+        await using var provider = Services<BlogContext>(database);
+        var factory = await SeedAsync(provider);
+        var notes = new Repository<Note, BlogContext>(factory, provider);
+        var b = (await notes.Where(n => n.Name == "b").GetFirstAsync())!;
+        Assert.True(await notes.SoftDeleteAsync(b.Id));
+        var bDeletedAt = (await notes.AsQuery().OnlyDeleted().GetFirstAsync())!.DeletedAt;
+
+        // The rows not deleted yet are a, c, d, e: the page is c and d.
+        var deleted = await notes.OrderBy(n => n.Name).Skip(1).Take(2).SoftDeleteRangeAsync();
+
+        Assert.Equal(2, deleted);
+        Assert.Equal(["a", "e"], (await notes.OrderBy(n => n.Name).ToListAsync()).Select(n => n.Name));
+        var marked = await notes.AsQuery().OnlyDeleted().OrderBy(n => n.Name).ToListAsync();
+        Assert.Equal(["b", "c", "d"], marked.Select(n => n.Name));
+        Assert.Equal(bDeletedAt, marked[0].DeletedAt);
+    }
+
+    [SqlServerFact]
+    public async Task DeleteRange_SoftDeletableEntity_OrderBySkipTake_DeletesThatPageOfEveryRow()
+    {
+        using var database = new SqlServerTestDatabase();
+        await using var provider = Services<BlogContext>(database);
+        var factory = await SeedAsync(provider);
+        var notes = new Repository<Note, BlogContext>(factory, provider);
+        var b = (await notes.Where(n => n.Name == "b").GetFirstAsync())!;
+        Assert.True(await notes.SoftDeleteAsync(b.Id));
+
+        // A hard delete bypasses the soft-delete filter: the rows are a, b, c, d, e and the page is b and c.
+        var deleted = await notes.OrderBy(n => n.Name).Skip(1).Take(2).DeleteRangeAsync();
+
+        Assert.Equal(2, deleted);
+        Assert.Equal(["a", "d", "e"], (await notes.AsQuery().WithDeleted().OrderBy(n => n.Name).ToListAsync()).Select(n => n.Name));
+    }
+
+    [SqlServerFact]
     public async Task UpdateRange_OrderByDescendingTake_UpdatesThatPage_AndKeepsAConcurrentChange()
     {
         using var database = new SqlServerTestDatabase();
@@ -129,7 +167,7 @@ public sealed class SqlServerIntegrationTests
         var posts = new Repository<Post, BlogContext>(factory, provider);
         var first = (await posts.Where(p => p.Title == "first").GetFirstAsync())!;
 
-        Assert.True(await posts.DeleteAsync(first.Id, DeleteMode.Soft));
+        Assert.True(await posts.SoftDeleteAsync(first.Id));
         Assert.Equal(["second"], (await posts.ToListAsync()).Select(p => p.Title));
         Assert.Equal(["first"], (await posts.AsQuery().OnlyDeleted().ToListAsync()).Select(p => p.Title));
 
@@ -251,6 +289,7 @@ public sealed class SqlServerIntegrationTests
                 ],
             });
         db.Counters.AddRange(new[] { "c", "a", "e", "b", "d" }.Select(name => new Counter { Name = name }));
+        db.Notes.AddRange(new[] { "c", "a", "e", "b", "d" }.Select(name => new Note { Name = name }));
         await db.SaveChangesAsync();
 
         return factory;
@@ -288,6 +327,13 @@ public sealed class SqlServerIntegrationTests
         public int Hits { get; set; }
     }
 
+    public sealed class Note : ISoftDeletable
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public DateTimeOffset? DeletedAt { get; set; }
+    }
+
     public sealed class Author
     {
         public Guid Id { get; set; }
@@ -318,6 +364,7 @@ public sealed class SqlServerIntegrationTests
         public DbSet<Post> Posts => Set<Post>();
         public DbSet<Comment> Comments => Set<Comment>();
         public DbSet<Counter> Counters => Set<Counter>();
+        public DbSet<Note> Notes => Set<Note>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

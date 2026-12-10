@@ -134,33 +134,17 @@ public interface IExecutableQuery<TEntity> where TEntity : class
 
     /// <summary>
     /// Deletes the entities the query selects: those matching the filter, after the ordering and the paging
-    /// (<c>OrderBy</c>, <c>Skip</c>, <c>Take</c>). A hard delete (the default) runs one EF Core <c>ExecuteDeleteAsync</c>;
-    /// <see cref="DeleteMode.Soft"/> marks the rows deleted instead.
+    /// (<c>OrderBy</c>, <c>Skip</c>, <c>Take</c>). Runs one EF Core <c>ExecuteDeleteAsync</c>, a permanent delete in
+    /// the database without loading the rows, also for <see cref="ISoftDeletable"/> entities.
     /// </summary>
     /// <remarks>
     /// <para>Paging without an ordering selects an arbitrary page, as in reads: order the query to choose the rows.
     /// Up to 1.1.4 the ordering and the paging were ignored and every entity matching the filter was deleted.</para>
-    /// <para><b>Hard</b>: a permanent delete in the database without loading the rows, also of soft-deleted
-    /// <see cref="ISoftDeletable"/> rows that match (the soft-delete query filter is bypassed).
-    /// <c>OnlyDeleted().DeleteRangeAsync()</c> purges only the soft-deleted rows.</para>
-    /// <para><b>Soft</b>: selects the rows <see cref="ToListAsync(CancellationToken)"/> returns, loads them, sets
-    /// DeletedAt and calls OnSoftDelete on each that is not deleted yet, and saves only what that changed. Rows that are
-    /// already deleted (selected with <c>WithDeleted()</c>) keep their DeletedAt.</para>
+    /// <para>Soft-deleted <see cref="ISoftDeletable"/> rows that match are deleted too (the soft-delete query filter is
+    /// bypassed). <c>OnlyDeleted().DeleteRangeAsync()</c> purges only the soft-deleted rows. To mark the rows deleted
+    /// instead, use <see cref="SoftDeleteExtensions.SoftDeleteRangeAsync{TEntity}(IExecutableQuery{TEntity}, CancellationToken)"/>.</para>
     /// </remarks>
-    /// <param name="mode">
-    /// <see cref="DeleteMode.Hard"/> (default) removes the rows; <see cref="DeleteMode.Soft"/> marks them deleted and
-    /// needs an <see cref="ISoftDeletable"/> entity.
-    /// </param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Number of entities deleted (removed, or marked deleted by this call).</returns>
-    /// <exception cref="ArgumentException"><paramref name="mode"/> is <see cref="DeleteMode.Soft"/> and <typeparamref name="TEntity"/> does not implement <see cref="ISoftDeletable"/>.</exception>
-    Task<int> DeleteRangeAsync(DeleteMode mode = DeleteMode.Hard, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Permanently deletes the entities the query selects; the same as
-    /// <see cref="DeleteRangeAsync(DeleteMode, CancellationToken)"/> with <see cref="DeleteMode.Hard"/>.
-    /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Number of deleted entities.</returns>
-    Task<int> DeleteRangeAsync(CancellationToken cancellationToken);
+    Task<int> DeleteRangeAsync(CancellationToken cancellationToken = default);
 }

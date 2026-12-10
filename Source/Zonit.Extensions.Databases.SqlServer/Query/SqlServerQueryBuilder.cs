@@ -777,22 +777,16 @@ internal sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         return count > 0 ? count : null;
     }
 
-    public override async Task<int> DeleteRangeAsync(DeleteMode mode = DeleteMode.Hard, CancellationToken cancellationToken = default)
+    public override async Task<int> DeleteRangeAsync(CancellationToken cancellationToken = default)
     {
-        // Before anything else, so a soft delete of a type without DeletedAt fails also when no row matches.
-        DeleteModeGuard.Validate(mode, typeof(TEntity));
-
         // Take(0) selects no rows, so nothing is deleted.
         if (IsEmptyPage)
             return 0;
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
-        if (mode == DeleteMode.Soft)
-            return await SoftDeleteRangeAsync(context, cancellationToken).ConfigureAwait(false);
-
-        // A hard delete of every matching row, soft-deleted ones included (as before the soft-delete filter existed);
-        // OnlyDeleted() narrows it to the soft-deleted rows, which purges them.
+        // A hard delete of every matching row, soft-deleted ones included (as before the soft-delete filter existed),
+        // also of an ISoftDeletable entity; OnlyDeleted() narrows it to the soft-deleted rows, which purges them.
         IQueryable<TEntity> query = context.Set<TEntity>().IgnoreQueryFilters([SoftDeleteQueryFilter.Name]);
 
         if (State.SoftDeleteBehavior == SoftDeleteBehavior.OnlyDeleted)
@@ -812,10 +806,17 @@ internal sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     /// <see cref="ISoftDeletable.OnSoftDelete"/> changes is written. OnSoftDelete is code in the entity, so it cannot
     /// run in a single <c>UPDATE</c> statement the way a hard delete runs as one <c>DELETE</c>.
     /// </summary>
-    private async Task<int> SoftDeleteRangeAsync(DbContext context, CancellationToken cancellationToken)
+    /// <remarks>The base class checked that <typeparamref name="TEntity"/> implements <see cref="ISoftDeletable"/>.</remarks>
+    protected override async Task<int> SoftDeleteRangeCoreAsync(CancellationToken cancellationToken)
     {
+        // Take(0) selects no rows, so nothing is marked.
+        if (IsEmptyPage)
+            return 0;
+
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
         // Same rows as a read, as UpdateRangeAsync selects them: soft-deleted ones only with WithDeleted()/OnlyDeleted(),
-        // ordering and paging apply.
+        // ordering and paging apply, so a page is a page of the rows that are not deleted yet.
         var query = BuildBulkQuery(ApplySoftDelete(context.Set<TEntity>())).AsTracking();
         var entities = await query.ToListAsync(cancellationToken).ConfigureAwait(false);
 
@@ -824,8 +825,7 @@ internal sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
         foreach (var entity in entities)
         {
-            // Validated as ISoftDeletable before the query. A row that is already deleted keeps its DeletedAt, as a
-            // soft DeleteAsync(id) of it does.
+            // A row that is already deleted keeps its DeletedAt, as SoftDeleteAsync(id) of it does.
             var softDeletable = (ISoftDeletable)entity;
             if (softDeletable.DeletedAt.HasValue)
                 continue;

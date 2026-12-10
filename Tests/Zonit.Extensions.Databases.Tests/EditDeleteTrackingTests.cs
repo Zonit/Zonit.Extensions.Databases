@@ -165,7 +165,7 @@ public sealed class EditDeleteTrackingTests : IDisposable
 
         RenameConcurrently(factory, "Renamed");
 
-        Assert.True(await repository.DeleteAsync(post, DeleteMode.Soft));
+        Assert.True(await repository.SoftDeleteAsync(post));
 
         var row = await ReadPostAsync();
         Assert.NotNull(row.DeletedAt);
@@ -179,7 +179,7 @@ public sealed class EditDeleteTrackingTests : IDisposable
         var repository = new PostRepository(CreateFactory());
         var post = await LoadPostWithCommentAuthorsAsync(repository);
 
-        Assert.True(await repository.DeleteAsync(post, DeleteMode.Soft));
+        Assert.True(await repository.SoftDeleteAsync(post));
 
         Assert.NotNull((await ReadPostAsync()).DeletedAt);
     }
@@ -189,7 +189,7 @@ public sealed class EditDeleteTrackingTests : IDisposable
     {
         var repository = new PostRepository(CreateFactory(QueryTrackingBehavior.NoTracking));
 
-        Assert.True(await repository.DeleteAsync(PostId, DeleteMode.Soft));
+        Assert.True(await repository.SoftDeleteAsync(PostId));
 
         Assert.NotNull((await ReadPostAsync()).DeletedAt);
         Assert.All(PostUpdates(), sql => Assert.DoesNotContain("\"Title\"", sql, StringComparison.Ordinal));
@@ -200,7 +200,7 @@ public sealed class EditDeleteTrackingTests : IDisposable
     {
         var factory = CreateFactory(QueryTrackingBehavior.NoTracking);
         var repository = new PostRepository(factory);
-        await repository.DeleteAsync(PostId, DeleteMode.Soft);
+        await repository.SoftDeleteAsync(PostId);
         _commands.Clear();
 
         Assert.True(await repository.RestoreAsync(PostId));

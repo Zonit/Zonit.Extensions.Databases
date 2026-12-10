@@ -20,7 +20,8 @@ public abstract class QueryBuilderBase<TEntity> :
     IOrderedQuery<TEntity>,
     IPageableQuery<TEntity>,
     ISkippedQuery<TEntity>,
-    IExecutableQuery<TEntity>
+    IExecutableQuery<TEntity>,
+    ISoftDeleteRangeProvider<TEntity>
     where TEntity : class
 {
     /// <summary>
@@ -314,6 +315,39 @@ public abstract class QueryBuilderBase<TEntity> :
     public abstract Task<bool> AnyAsync(CancellationToken cancellationToken = default);
     public abstract Task<int> CountAsync(CancellationToken cancellationToken = default);
     public abstract Task<int?> UpdateRangeAsync(Action<TEntity> updateAction, CancellationToken cancellationToken = default);
-    public abstract Task<int> DeleteRangeAsync(DeleteMode mode = DeleteMode.Hard, CancellationToken cancellationToken = default);
-    public Task<int> DeleteRangeAsync(CancellationToken cancellationToken) => DeleteRangeAsync(DeleteMode.Hard, cancellationToken);
+    public abstract Task<int> DeleteRangeAsync(CancellationToken cancellationToken = default);
+
+    // === ISoftDeleteRangeProvider ===
+
+    /// <summary>
+    /// Checks that <typeparamref name="TEntity"/> can be soft-deleted, then runs <see cref="SoftDeleteRangeCoreAsync"/>.
+    /// </summary>
+    /// <remarks>
+    /// Explicit, so the method is not a member of the builder: applications reach it through
+    /// <c>SoftDeleteRangeAsync</c>, which compiles only for an <see cref="ISoftDeletable"/> entity. The check stays for
+    /// callers of the interface, before anything is read and also when the query cannot select a row.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException"><typeparamref name="TEntity"/> does not implement <see cref="ISoftDeletable"/>.</exception>
+    Task<int> ISoftDeleteRangeProvider<TEntity>.SoftDeleteRangeAsync(CancellationToken cancellationToken)
+    {
+        if (!typeof(ISoftDeletable).IsAssignableFrom(typeof(TEntity)))
+        {
+            throw new InvalidOperationException(
+                $"SoftDeleteRangeAsync requires {typeof(TEntity).Name} to implement {nameof(ISoftDeletable)}: it has no "
+                + "DeletedAt to set. Delete the rows with DeleteRangeAsync, or implement ISoftDeletable.");
+        }
+
+        return SoftDeleteRangeCoreAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Marks the rows the query selects deleted: the rows <see cref="ToListAsync(CancellationToken)"/> returns, skipping
+    /// those already soft-deleted (they keep their DeletedAt). Sets DeletedAt and calls
+    /// <see cref="ISoftDeletable.OnSoftDelete"/> on each of the others, saves only when there is one, and returns how
+    /// many it marked.
+    /// </summary>
+    /// <remarks>Called only when <typeparamref name="TEntity"/> implements <see cref="ISoftDeletable"/>.</remarks>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Number of rows this call marked deleted.</returns>
+    protected abstract Task<int> SoftDeleteRangeCoreAsync(CancellationToken cancellationToken);
 }

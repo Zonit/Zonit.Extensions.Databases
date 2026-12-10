@@ -18,7 +18,7 @@ namespace Zonit.Extensions.Databases.SqlServer;
 /// </remarks>
 [RequiresUnreferencedCode("EF Core isn't fully compatible with trimming.")]
 [RequiresDynamicCode("EF Core isn't fully compatible with NativeAOT.")]
-public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
+public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>, ISoftDeleteProvider<TEntity>
     where TEntity : class
 {
     private readonly IDbContextFactory<DbContext> _contextFactory;
@@ -243,26 +243,11 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
     // === DELETE ===
 
     /// <inheritdoc />
-    public async Task<bool> DeleteAsync(TEntity entity, DeleteMode mode = DeleteMode.Hard, CancellationToken cancellationToken = default)
+    public async Task<bool> DeleteAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
-        // The runtime type decides, so a derived entity that implements ISoftDeletable can be soft-deleted through a
-        // repository of its base type.
-        DeleteModeGuard.Validate(mode, entity.GetType());
-
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-
-        if (mode == DeleteMode.Soft && entity is ISoftDeletable softDeletable)
-        {
-            // Tracked as it was given, so the update writes only what deleting changes (DeletedAt and the changes of
-            // OnSoftDelete), not every column with the values it had when it was read.
-            TrackWithOwned(context, entity, EntityState.Unchanged);
-            softDeletable.DeletedAt = DateTimeOffset.UtcNow;
-            softDeletable.OnSoftDelete();
-            var softAffected = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            return softAffected > 0;
-        }
 
         // Hard delete of this row only, also of an ISoftDeletable entity; the database's delete rules handle the rows
         // that reference it. Set.Remove attached the whole loaded graph, which threw when it held two copies of one
@@ -276,26 +261,21 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
     /// <inheritdoc />
     /// <remarks>
     /// The row is looked up ignoring the <see cref="SoftDeleteQueryFilter.Name"/> filter (other query filters apply), so
-    /// a hard delete also removes a soft-deleted row. A soft delete of a row that is already soft-deleted returns
-    /// <see langword="false"/> and keeps its <c>DeletedAt</c>.
+    /// a soft-deleted row is removed too.
     /// </remarks>
-    public Task<bool> DeleteAsync(int id, DeleteMode mode = DeleteMode.Hard, CancellationToken cancellationToken = default)
-        => DeleteByKeyAsync(id, mode, cancellationToken);
+    public Task<bool> DeleteAsync(int id, CancellationToken cancellationToken = default)
+        => DeleteByKeyAsync(id, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>
     /// The row is looked up ignoring the <see cref="SoftDeleteQueryFilter.Name"/> filter (other query filters apply), so
-    /// a hard delete also removes a soft-deleted row. A soft delete of a row that is already soft-deleted returns
-    /// <see langword="false"/> and keeps its <c>DeletedAt</c>.
+    /// a soft-deleted row is removed too.
     /// </remarks>
-    public Task<bool> DeleteAsync(Guid id, DeleteMode mode = DeleteMode.Hard, CancellationToken cancellationToken = default)
-        => DeleteByKeyAsync(id, mode, cancellationToken);
+    public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+        => DeleteByKeyAsync(id, cancellationToken);
 
-    private async Task<bool> DeleteByKeyAsync(object id, DeleteMode mode, CancellationToken cancellationToken)
+    private async Task<bool> DeleteByKeyAsync(object id, CancellationToken cancellationToken)
     {
-        // Before the lookup: a soft delete of a type without DeletedAt is a mistake whether or not the row exists.
-        DeleteModeGuard.Validate(mode, typeof(TEntity));
-
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
         var entity = await FindIncludingSoftDeletedAsync(context, [id], cancellationToken).ConfigureAwait(false);
@@ -303,25 +283,90 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
         if (entity is null)
             return false;
 
-        if (mode == DeleteMode.Soft)
-        {
-            if (entity is not ISoftDeletable softDeletable)
-                throw DeleteModeGuard.NotSoftDeletable(entity.GetType());
-
-            if (softDeletable.DeletedAt.HasValue)
-                return false; // Already deleted
-
-            softDeletable.DeletedAt = DateTimeOffset.UtcNow;
-            softDeletable.OnSoftDelete();
-            var softAffected = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            return softAffected > 0;
-        }
-
         // Hard delete, also of an ISoftDeletable entity and of a row that is already soft-deleted.
         context.Set<TEntity>().Remove(entity);
         var affected = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         return affected > 0;
+    }
+
+    // === SOFT DELETE ===
+    // Explicit, so these unconstrained methods are not members of the repository class: applications call the
+    // SoftDeleteAsync extensions, which compile only for an ISoftDeletable entity. The type check stays for callers of
+    // the interface.
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Writes only what deleting changes (DeletedAt and what <see cref="ISoftDeletable.OnSoftDelete"/> changes in the
+    /// entity or its owned types), not every column with the values the entity was read with.
+    /// </remarks>
+    async Task<bool> ISoftDeleteProvider<TEntity>.SoftDeleteAsync(TEntity entity, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        EnsureSoftDeletable();
+
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        // Tracked as it was given, so the update writes only what deleting changes (DeletedAt and the changes of
+        // OnSoftDelete), not every column with the values it had when it was read.
+        TrackWithOwned(context, entity, EntityState.Unchanged);
+        var softDeletable = (ISoftDeletable)entity;
+        softDeletable.DeletedAt = DateTimeOffset.UtcNow;
+        softDeletable.OnSoftDelete();
+        var affected = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        return affected > 0;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The row is looked up ignoring the <see cref="SoftDeleteQueryFilter.Name"/> filter (other query filters apply). A
+    /// row that is already soft-deleted returns <see langword="false"/> and keeps its <c>DeletedAt</c>.
+    /// </remarks>
+    Task<bool> ISoftDeleteProvider<TEntity>.SoftDeleteAsync(int id, CancellationToken cancellationToken)
+        => SoftDeleteByKeyAsync(id, cancellationToken);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The row is looked up ignoring the <see cref="SoftDeleteQueryFilter.Name"/> filter (other query filters apply). A
+    /// row that is already soft-deleted returns <see langword="false"/> and keeps its <c>DeletedAt</c>.
+    /// </remarks>
+    Task<bool> ISoftDeleteProvider<TEntity>.SoftDeleteAsync(Guid id, CancellationToken cancellationToken)
+        => SoftDeleteByKeyAsync(id, cancellationToken);
+
+    private async Task<bool> SoftDeleteByKeyAsync(object id, CancellationToken cancellationToken)
+    {
+        // Before the lookup: a soft delete of a type without DeletedAt is a mistake whether or not the row exists.
+        EnsureSoftDeletable();
+
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var entity = await FindIncludingSoftDeletedAsync(context, [id], cancellationToken).ConfigureAwait(false);
+
+        if (entity is not ISoftDeletable softDeletable)
+            return false; // Not found
+
+        if (softDeletable.DeletedAt.HasValue)
+            return false; // Already deleted
+
+        softDeletable.DeletedAt = DateTimeOffset.UtcNow;
+        softDeletable.OnSoftDelete();
+        var affected = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        return affected > 0;
+    }
+
+    /// <summary>
+    /// Throws <see cref="InvalidOperationException"/> when <typeparamref name="TEntity"/> cannot be soft-deleted.
+    /// </summary>
+    private static void EnsureSoftDeletable()
+    {
+        if (!typeof(ISoftDeletable).IsAssignableFrom(typeof(TEntity)))
+        {
+            throw new InvalidOperationException(
+                $"SoftDeleteAsync requires {typeof(TEntity).Name} to implement {nameof(ISoftDeletable)}: it has no "
+                + "DeletedAt to set. Delete it with DeleteAsync, or implement ISoftDeletable.");
+        }
     }
 
     /// <inheritdoc />
