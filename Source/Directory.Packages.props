@@ -6,11 +6,13 @@
     <!--
       Version: tracks the .NET / EF Core major. The 11.x line targets net11.0 + EF Core 11 only;
       the 1.1.x line stays on net8.0/net9.0/net10.0.
-      AssemblyVersion/FileVersion derive from Version, so Version must stay numeric (no suffix).
+      The 11.x packages ship as previews until consumers run on .NET 11, then go stable together.
+      AssemblyVersion stays 11.0.0.0 for the 11.0 line (no binding churn between previews); FileVersion
+      tracks the preview number.
     -->
-    <Version>11.0.0</Version>
-    <AssemblyVersion>$(Version)</AssemblyVersion>
-    <FileVersion>$(Version)</FileVersion>
+    <Version>11.0.0-preview.1</Version>
+    <AssemblyVersion>11.0.0.0</AssemblyVersion>
+    <FileVersion>11.0.0.1</FileVersion>
     <!-- Package Output -->
     <PackageOutputPath>$(MSBuildThisFileDirectory)..\Packages</PackageOutputPath>
     <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
