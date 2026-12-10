@@ -1,4 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -96,12 +97,34 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddDbSqlServer<TContext>(
         this IServiceCollection services,
         Action<MigrationOptions> configureMigration) where TContext : DbContext
+        => services.AddDbSqlServer<TContext>(configureMigration, configureSqlServer: null);
+
+    /// <summary>
+    /// Adds SQL Server database support with configurable migration options and SQL Server provider options.
+    /// </summary>
+    /// <typeparam name="TContext">The DbContext type.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configureMigration">Migration configuration.</param>
+    /// <param name="configureSqlServer">
+    /// SQL Server provider configuration, for example <c>sql =&gt; sql.EnableRetryOnFailure()</c>,
+    /// <c>sql.UseCompatibilityLevel(150)</c> or <c>sql.MigrationsAssembly("...")</c>. It runs after the options taken
+    /// from <see cref="DatabaseOptions"/> (such as <see cref="DatabaseOptions.CompatibilityLevel"/>), so it wins over them.
+    /// </param>
+    /// <returns>The service collection for chaining.</returns>
+    [RequiresUnreferencedCode("EF Core isn't fully compatible with trimming.")]
+    [RequiresDynamicCode("EF Core isn't fully compatible with NativeAOT.")]
+    public static IServiceCollection AddDbSqlServer<TContext>(
+        this IServiceCollection services,
+        Action<MigrationOptions> configureMigration,
+        Action<SqlServerDbContextOptionsBuilder>? configureSqlServer) where TContext : DbContext
     {
+        ArgumentNullException.ThrowIfNull(configureMigration);
+
         var migrationOptions = new MigrationOptions();
         configureMigration(migrationOptions);
 
         services.AddDbOptionsSqlServer();
-        services.AddDbContextSqlServer<TContext>();
+        services.AddDbContextSqlServer<TContext>(configureSqlServer);
 
         // An explicit AutoMigrate = false wins over any global value, so it is final here and nothing is registered.
         if (migrationOptions.ExplicitAutoMigrate is not false)
@@ -157,21 +180,52 @@ public static class ServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Registers an <see cref="IDbContextFactory{TContext}"/> for SQL Server, connected with the <c>Database</c>
-    /// configuration section. Its options include the <see cref="MigrationMode.Gated"/> wait
+    /// Registers an <see cref="IDbContextFactory{TContext}"/> for SQL Server, configured from <see cref="DatabaseOptions"/>.
+    /// Its options include the <see cref="MigrationMode.Gated"/> wait
     /// (<see cref="MigrationGateExtensions.AddMigrationGate{TContext}"/>), which never waits unless the context has a
     /// gated startup migration.
     /// </summary>
+    /// <typeparam name="TContext">The DbContext type.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The service collection for chaining.</returns>
     [RequiresUnreferencedCode("EF Core DbContext registration uses reflection.")]
     [RequiresDynamicCode("EF Core DbContext requires dynamic code generation.")]
     public static IServiceCollection AddDbContextSqlServer<TContext>(this IServiceCollection services) where TContext : DbContext
+        => services.AddDbContextSqlServer<TContext>(configureSqlServer: null);
+
+    /// <summary>
+    /// Registers an <see cref="IDbContextFactory{TContext}"/> for SQL Server, configured from <see cref="DatabaseOptions"/>.
+    /// </summary>
+    /// <remarks>
+    /// The connection string comes from <see cref="DatabaseOptionsExtensions.ToSqlServerConnectionString"/>;
+    /// <see cref="DatabaseOptions.CompatibilityLevel"/>, when set, is passed to <c>UseCompatibilityLevel</c>.
+    /// </remarks>
+    /// <typeparam name="TContext">The DbContext type.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configureSqlServer">
+    /// Optional SQL Server provider configuration. It runs after the options taken from <see cref="DatabaseOptions"/>,
+    /// so it wins over them.
+    /// </param>
+    /// <returns>The service collection for chaining.</returns>
+    [RequiresUnreferencedCode("EF Core DbContext registration uses reflection.")]
+    [RequiresDynamicCode("EF Core DbContext requires dynamic code generation.")]
+    public static IServiceCollection AddDbContextSqlServer<TContext>(
+        this IServiceCollection services,
+        Action<SqlServerDbContextOptionsBuilder>? configureSqlServer) where TContext : DbContext
     {
         services.AddMigrationGateServices<TContext>();
 
         services.AddDbContextFactory<TContext>((serviceProvider, options) =>
         {
             var databaseOptions = serviceProvider.GetRequiredService<IOptions<DatabaseOptions>>().Value;
-            options.UseSqlServer($"Server={databaseOptions.Server};Database={databaseOptions.Name};user={databaseOptions.User};Password={databaseOptions.Password};{databaseOptions.Parameters}");
+
+            options.UseSqlServer(databaseOptions.ToSqlServerConnectionString(), sql =>
+            {
+                if (databaseOptions.CompatibilityLevel is { } compatibilityLevel)
+                    sql.UseCompatibilityLevel(compatibilityLevel);
+
+                configureSqlServer?.Invoke(sql);
+            });
             options.AddMigrationGate<TContext>(serviceProvider);
         });
 
