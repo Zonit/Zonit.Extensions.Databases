@@ -905,3 +905,16 @@ EF Core 11 changes that concern your own code rather than this library (see the
 
 ## :information_source: For more examples
 See the `Example` project included in the repository.
+
+## :test_tube: Running the tests
+
+`dotnet test` runs the unit tests on SQLite and the in-memory provider. The SQL Server tests (column types, bulk
+statements, split queries, migrations, one database per context) run when `ZONIT_TEST_SQLSERVER` holds a connection
+string without a database; each test creates its own database and drops it:
+
+```powershell
+$env:ZONIT_TEST_SQLSERVER = 'Server=(localdb)\MSSQLLocalDB;Integrated Security=True'
+dotnet test
+```
+
+The *Build and Test* workflow runs all of them against a SQL Server container on every pull request.

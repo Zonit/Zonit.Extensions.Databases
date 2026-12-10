@@ -1,0 +1,73 @@
+name: Build and Test
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # The SQL Server tests (Tests/.../SqlServer) run against this container. It lives for this job only, so its
+    # password is not a secret; it changes with every run.
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "Zonit-${{ github.run_id }}-Ci1!"
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'Zonit-${{ github.run_id }}-Ci1!' -C -b -Q 'SELECT 1'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      ZONIT_TEST_SQLSERVER: "Server=localhost,1433;User ID=sa;Password=Zonit-${{ github.run_id }}-Ci1!;TrustServerCertificate=True"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Restore
+        run: dotnet restore Zonit.Extensions.Databases.sln
+
+      - name: Build
+        run: dotnet build Zonit.Extensions.Databases.sln -c Release --no-restore -warnaserror
+
+      - name: Test
+        run: >-
+          dotnet test Zonit.Extensions.Databases.sln -c Release --no-build
+          --logger "trx;LogFileName=results.trx" --results-directory TestResults
+
+      # A skipped SQL Server test would look like a pass: fail when any test did not run.
+      - name: Check that every test ran
+        shell: bash
+        run: |
+          counters=$(grep -o '<Counters[^>]*>' TestResults/*.trx)
+          total=$(echo "$counters" | grep -o ' total="[0-9]*"' | grep -o '[0-9]*')
+          executed=$(echo "$counters" | grep -o ' executed="[0-9]*"' | grep -o '[0-9]*')
+          echo "Executed $executed of $total tests."
+          if [ "$total" != "$executed" ]; then
+            echo "::error::$((total - executed)) tests were skipped. The SQL Server tests need ZONIT_TEST_SQLSERVER."
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: TestResults
