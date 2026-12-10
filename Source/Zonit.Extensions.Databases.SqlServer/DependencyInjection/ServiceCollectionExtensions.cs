@@ -108,6 +108,38 @@ public static class ServiceCollectionExtensions
         this IServiceCollection services,
         Action<MigrationOptions> configureMigration,
         Action<SqlServerDbContextOptionsBuilder>? configureSqlServer) where TContext : DbContext
+        => services.AddDbSqlServer<TContext>(configureMigration, configureSqlServer, configureContext: null);
+
+    /// <summary>
+    /// Adds SQL Server database support with configurable migration options, SQL Server provider options and the
+    /// context's <see cref="DbContextOptionsBuilder"/>.
+    /// </summary>
+    /// <typeparam name="TContext">The DbContext type.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configureMigration">
+    /// Startup-migration settings of this context. Unset values follow <see cref="DatabaseMigrationOptions"/>.
+    /// </param>
+    /// <param name="configureSqlServer">
+    /// SQL Server provider configuration, for example <c>sql =&gt; sql.EnableRetryOnFailure()</c> or
+    /// <c>sql.MigrationsHistoryTable("__EFMigrationsHistory", "market")</c>. It runs after the options taken from
+    /// <see cref="DatabaseOptions"/>, so it wins over them.
+    /// </param>
+    /// <param name="configureContext">
+    /// Configuration of the context's options, for example <c>(services, options) =&gt; options.AddInterceptors(...)</c>.
+    /// It runs last, after the SQL Server options and the startup-migration wiring.
+    /// </param>
+    /// <returns>The service collection for chaining.</returns>
+    /// <remarks>
+    /// The connection comes from the shared <c>Database</c> section, with the context's own
+    /// <c>Database:Contexts:{ContextTypeName}</c> section over it (see <see cref="AddDbContextSqlServer{TContext}(IServiceCollection, Action{SqlServerDbContextOptionsBuilder}?, Action{IServiceProvider, DbContextOptionsBuilder}?)"/>).
+    /// </remarks>
+    [RequiresUnreferencedCode("EF Core isn't fully compatible with trimming.")]
+    [RequiresDynamicCode("EF Core isn't fully compatible with NativeAOT.")]
+    public static IServiceCollection AddDbSqlServer<TContext>(
+        this IServiceCollection services,
+        Action<MigrationOptions> configureMigration,
+        Action<SqlServerDbContextOptionsBuilder>? configureSqlServer,
+        Action<IServiceProvider, DbContextOptionsBuilder>? configureContext) where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(configureMigration);
 
@@ -115,7 +147,7 @@ public static class ServiceCollectionExtensions
         configureMigration(migrationOptions);
 
         services.AddDbOptionsSqlServer();
-        services.AddDbContextSqlServer<TContext>(configureSqlServer);
+        services.AddDbContextSqlServer<TContext>(configureSqlServer, configureContext);
 
         // An explicit AutoMigrate = false wins over any global value, so it is final here and nothing is registered.
         if (migrationOptions.ExplicitAutoMigrate is not false)
@@ -208,12 +240,52 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddDbContextSqlServer<TContext>(
         this IServiceCollection services,
         Action<SqlServerDbContextOptionsBuilder>? configureSqlServer) where TContext : DbContext
+        => services.AddDbContextSqlServer<TContext>(configureSqlServer, configureContext: null);
+
+    /// <summary>
+    /// Registers an <see cref="IDbContextFactory{TContext}"/> for SQL Server, configured from <see cref="DatabaseOptions"/>,
+    /// with access to the context's <see cref="DbContextOptionsBuilder"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The connection settings are the shared <c>Database</c> section with the context's own
+    /// <c>Database:Contexts:{ContextTypeName}</c> section over it, key by key, so one context can use another database
+    /// or server (<c>"Database": { "Contexts": { "MarketDbContext": { "Name": "Market" } } }</c>). Contexts on
+    /// different databases migrate in parallel; contexts on one database migrate one after another.
+    /// </para>
+    /// <para>
+    /// When the shared section has <see cref="DatabaseOptions.Raw"/>, a context section that sets a connection key
+    /// (<c>Server</c>, <c>Name</c>, ...) without its own <c>Raw</c> is an error, because the shared <c>Raw</c> would win
+    /// over it.
+    /// </para>
+    /// <para>
+    /// The connection string comes from <see cref="DatabaseOptionsExtensions.ToSqlServerConnectionString"/>;
+    /// <see cref="DatabaseOptions.CompatibilityLevel"/>, when set, is passed to <c>UseCompatibilityLevel</c>.
+    /// </para>
+    /// </remarks>
+    /// <typeparam name="TContext">The DbContext type.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configureSqlServer">
+    /// Optional SQL Server provider configuration. It runs after the options taken from <see cref="DatabaseOptions"/>,
+    /// so it wins over them.
+    /// </param>
+    /// <param name="configureContext">
+    /// Optional configuration of the context's options (interceptors, logging, another <c>UseSqlServer</c>
+    /// connection). It runs last.
+    /// </param>
+    /// <returns>The service collection for chaining.</returns>
+    [RequiresUnreferencedCode("EF Core DbContext registration uses reflection.")]
+    [RequiresDynamicCode("EF Core DbContext requires dynamic code generation.")]
+    public static IServiceCollection AddDbContextSqlServer<TContext>(
+        this IServiceCollection services,
+        Action<SqlServerDbContextOptionsBuilder>? configureSqlServer,
+        Action<IServiceProvider, DbContextOptionsBuilder>? configureContext) where TContext : DbContext
     {
         services.AddMigrationGateServices<TContext>();
 
         services.AddDbContextFactory<TContext>((serviceProvider, options) =>
         {
-            var databaseOptions = serviceProvider.GetRequiredService<IOptions<DatabaseOptions>>().Value;
+            var databaseOptions = ContextDatabaseOptions.For(serviceProvider, typeof(TContext));
 
             options.UseSqlServer(databaseOptions.ToSqlServerConnectionString(), sql =>
             {
@@ -223,6 +295,8 @@ public static class ServiceCollectionExtensions
                 configureSqlServer?.Invoke(sql);
             });
             options.AddMigrationGate<TContext>(serviceProvider);
+
+            configureContext?.Invoke(serviceProvider, options);
         });
 
         return services;

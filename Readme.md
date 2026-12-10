@@ -605,6 +605,29 @@ builder.Services.AddTransient<IBlogRepository, BlogRepository>();
   example `150`). Leave it out to use EF Core's default.
 - The settings are read once, when the DbContext options are built: a change needs a restart.
 
+**One connection per context.** A context's own section, `Database:Contexts:{ContextTypeName}`, overrides the shared
+settings key by key, so one plugin's context can use another database or server:
+
+```json
+{
+  "Database": {
+    "Server": "localhost",
+    "Name": "MyApp",
+    "User": "app",
+    "Password": "<password>",
+    "Contexts": {
+      "MarketDbContext": { "Name": "Market" },
+      "ArchiveDbContext": { "Raw": "Server=archive.local;Database=Archive;Integrated Security=True" }
+    }
+  }
+}
+```
+
+`MarketDbContext` connects to `Market` on the same server with the same user; `ArchiveDbContext` uses its own connection
+string; every other context uses `MyApp`. Contexts on different databases migrate in parallel, contexts on one database
+one after another. If the shared section uses `Raw`, a context section must set its own `Raw`: a `Name` or `Server` there
+would lose to the shared `Raw`, so it fails at startup instead.
+
 Other SQL Server provider options go in a second delegate. It runs after the `Database` settings, so a
 `UseCompatibilityLevel` there wins over `CompatibilityLevel`:
 
@@ -612,6 +635,16 @@ Other SQL Server provider options go in a second delegate. It runs after the `Da
 builder.Services.AddDbSqlServer<DatabaseContext>(
     migration => { },  // migration options, see Migrations below
     sql => sql.EnableRetryOnFailure().CommandTimeout(60));
+```
+
+A third delegate gets the context's whole `DbContextOptionsBuilder` and runs last, for interceptors, logging or a
+connection the configuration cannot express:
+
+```csharp
+builder.Services.AddDbSqlServer<MarketDbContext>(
+    migration => { },
+    sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "market"),
+    (services, options) => options.AddInterceptors(services.GetRequiredService<AuditInterceptor>()));
 ```
 
 **Microsoft Entra ID**: EF Core 11 uses Microsoft.Data.SqlClient 7, which moved Entra ID authentication into a separate
@@ -782,6 +815,9 @@ Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10
   `Zonit.Extensions.Databases.Accessors` namespace with its source generators, which were never packed.
   `DbContextFactoryAdapter<TContext>` and `SqlServerQueryBuilder<TEntity>` are internal; `QueryBuilderBase`,
   `QueryState`, `IncludeInfo` and `OrderingInfo` are infrastructure for provider packages, hidden from IntelliSense.
+- **Each context can have its own connection**: `Database:Contexts:{ContextTypeName}` overrides the shared `Database`
+  settings for that context, and a new `AddDbSqlServer` overload gives the whole `DbContextOptionsBuilder` (see
+  *Connection Settings*). Nothing changes for applications with one database.
 - **`modelBuilder.UseZonitValueObjects()` is removed** (a compile error that names the replacement): call
   `configurationBuilder.UseZonitValueObjectConventions()` in `ConfigureConventions`, which `DatabaseContextBase`
   already does. Explicit configuration in `OnModelCreating` wins over the conventions.

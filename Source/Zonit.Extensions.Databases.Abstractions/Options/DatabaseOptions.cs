@@ -1,7 +1,8 @@
 ﻿namespace Zonit.Extensions.Databases;
 
 /// <summary>
-/// Database connection options, bound from the <c>Database</c> configuration section.
+/// Database connection options, bound from the <c>Database</c> configuration section. A context's own
+/// <c>Database:Contexts:{ContextTypeName}</c> section overrides them, key by key, for that context.
 /// </summary>
 /// <remarks>
 /// The options are read when the DbContext options are built (once per application for a pooled or factory-registered
