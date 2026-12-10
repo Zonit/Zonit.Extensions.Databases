@@ -212,7 +212,8 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
         if (keyValues is null || keyValues.Length == 0)
             throw new InvalidOperationException($"Cannot determine primary key for entity {typeof(TEntity).Name}");
 
-        var existing = await context.Set<TEntity>().FindAsync(keyValues, cancellationToken).ConfigureAwait(false);
+        // A soft-deleted row with this key still exists: update it (adding would violate the primary key).
+        var existing = await FindIncludingSoftDeletedAsync(context, keyValues, cancellationToken).ConfigureAwait(false);
 
         if (existing is not null)
         {
@@ -254,11 +255,28 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
     }
 
     /// <inheritdoc />
-    public async Task<bool> DeleteAsync(int id, bool forceDelete = false, CancellationToken cancellationToken = default)
+    /// <remarks>
+    /// The row is looked up ignoring the <see cref="SoftDeleteQueryFilter.Name"/> filter (other query filters apply), so
+    /// <paramref name="forceDelete"/> also removes a soft-deleted row. A soft delete of a row that is already
+    /// soft-deleted returns <see langword="false"/> and keeps its <c>DeletedAt</c>.
+    /// </remarks>
+    public Task<bool> DeleteAsync(int id, bool forceDelete = false, CancellationToken cancellationToken = default)
+        => DeleteByKeyAsync(id, forceDelete, cancellationToken);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The row is looked up ignoring the <see cref="SoftDeleteQueryFilter.Name"/> filter (other query filters apply), so
+    /// <paramref name="forceDelete"/> also removes a soft-deleted row. A soft delete of a row that is already
+    /// soft-deleted returns <see langword="false"/> and keeps its <c>DeletedAt</c>.
+    /// </remarks>
+    public Task<bool> DeleteAsync(Guid id, bool forceDelete = false, CancellationToken cancellationToken = default)
+        => DeleteByKeyAsync(id, forceDelete, cancellationToken);
+
+    private async Task<bool> DeleteByKeyAsync(object id, bool forceDelete, CancellationToken cancellationToken)
     {
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
-        var entity = await context.Set<TEntity>().FindAsync([id], cancellationToken).ConfigureAwait(false);
+        var entity = await FindIncludingSoftDeletedAsync(context, [id], cancellationToken).ConfigureAwait(false);
 
         if (entity is null)
             return false;
@@ -266,6 +284,9 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
         // Soft delete if entity supports it and forceDelete is false
         if (!forceDelete && entity is ISoftDeletable softDeletable)
         {
+            if (softDeletable.DeletedAt.HasValue)
+                return false; // Already deleted
+
             softDeletable.DeletedAt = DateTimeOffset.UtcNow;
             softDeletable.OnSoftDelete();
             context.Entry(entity).State = EntityState.Modified;
@@ -281,54 +302,35 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
     }
 
     /// <inheritdoc />
-    public async Task<bool> DeleteAsync(Guid id, bool forceDelete = false, CancellationToken cancellationToken = default)
-    {
-        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-
-        var entity = await context.Set<TEntity>().FindAsync([id], cancellationToken).ConfigureAwait(false);
-
-        if (entity is null)
-            return false;
-
-        // Soft delete if entity supports it and forceDelete is false
-        if (!forceDelete && entity is ISoftDeletable softDeletable)
-        {
-            softDeletable.DeletedAt = DateTimeOffset.UtcNow;
-            softDeletable.OnSoftDelete();
-            context.Entry(entity).State = EntityState.Modified;
-            var softAffected = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            return softAffected > 0;
-        }
-
-        // Hard delete
-        context.Set<TEntity>().Remove(entity);
-        var affected = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        return affected > 0;
-    }
+    /// <remarks>
+    /// The row is looked up by its primary key ignoring only the <see cref="SoftDeleteQueryFilter.Name"/> filter, so
+    /// other query filters (for example a tenant filter) still apply.
+    /// </remarks>
+    public Task<bool> RestoreAsync(Guid id, CancellationToken cancellationToken = default)
+        => RestoreByKeyAsync(id, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<bool> RestoreAsync(Guid id, CancellationToken cancellationToken = default)
+    /// <remarks>
+    /// The row is looked up by its primary key ignoring only the <see cref="SoftDeleteQueryFilter.Name"/> filter, so
+    /// other query filters (for example a tenant filter) still apply.
+    /// </remarks>
+    public Task<bool> RestoreAsync(int id, CancellationToken cancellationToken = default)
+        => RestoreByKeyAsync(id, cancellationToken);
+
+    private async Task<bool> RestoreByKeyAsync(object id, CancellationToken cancellationToken)
     {
-        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-
-        // Need to ignore query filters to find soft-deleted entities
-        var entity = await context.Set<TEntity>()
-            .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(e => EF.Property<Guid>(e, "Id") == id, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (entity is null)
-            return false;
-
-        if (entity is not ISoftDeletable softDeletable)
+        if (!typeof(ISoftDeletable).IsAssignableFrom(typeof(TEntity)))
         {
             throw new InvalidOperationException(
                 $"Entity {typeof(TEntity).Name} does not implement ISoftDeletable.");
         }
 
-        if (!softDeletable.DeletedAt.HasValue)
-            return false; // Not deleted
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var entity = await FindIncludingSoftDeletedAsync(context, [id], cancellationToken).ConfigureAwait(false);
+
+        if (entity is not ISoftDeletable softDeletable || !softDeletable.DeletedAt.HasValue)
+            return false; // Not found or not deleted
 
         softDeletable.DeletedAt = null;
         context.Entry(entity).State = EntityState.Modified;
@@ -338,35 +340,60 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
         return affected > 0;
     }
 
-    /// <inheritdoc />
-    public async Task<bool> RestoreAsync(int id, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Loads (tracked) the entity with the given primary key values, including a soft-deleted one: only the
+    /// <see cref="SoftDeleteQueryFilter.Name"/> query filter is ignored, other filters still apply.
+    /// </summary>
+    /// <remarks>
+    /// <c>Find</c> cannot ignore a query filter, so this queries by key; the values are sent as parameters
+    /// (<c>EF.Parameter</c>), so every key shares one cached query plan.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">The entity type has no primary key.</exception>
+    /// <exception cref="ArgumentException">The number or types of <paramref name="keyValues"/> do not match the
+    /// primary key.</exception>
+    private static Task<TEntity?> FindIncludingSoftDeletedAsync(
+        DbContext context,
+        object?[] keyValues,
+        CancellationToken cancellationToken)
     {
-        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var key = context.Model.FindEntityType(typeof(TEntity))?.FindPrimaryKey()
+            ?? throw new InvalidOperationException($"Cannot determine primary key for entity {typeof(TEntity).Name}");
 
-        // Need to ignore query filters to find soft-deleted entities
-        var entity = await context.Set<TEntity>()
-            .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(e => EF.Property<int>(e, "Id") == id, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (entity is null)
-            return false;
-
-        if (entity is not ISoftDeletable softDeletable)
+        if (key.Properties.Count != keyValues.Length)
         {
-            throw new InvalidOperationException(
-                $"Entity {typeof(TEntity).Name} does not implement ISoftDeletable.");
+            throw new ArgumentException(
+                $"Entity {typeof(TEntity).Name} has {key.Properties.Count} key properties, but {keyValues.Length} values were given.",
+                nameof(keyValues));
         }
 
-        if (!softDeletable.DeletedAt.HasValue)
-            return false; // Not deleted
+        var entity = Expression.Parameter(typeof(TEntity), "e");
+        Expression? body = null;
 
-        softDeletable.DeletedAt = null;
-        context.Entry(entity).State = EntityState.Modified;
+        for (var i = 0; i < keyValues.Length; i++)
+        {
+            var property = key.Properties[i];
+            var value = keyValues[i];
 
-        var affected = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            if (value is null || !property.ClrType.IsInstanceOfType(value))
+            {
+                throw new ArgumentException(
+                    $"The key value at position {i} for entity {typeof(TEntity).Name} is of type '{value?.GetType().Name ?? "null"}', " +
+                    $"which does not match the key property '{property.Name}' of type '{property.ClrType.Name}'.",
+                    nameof(keyValues));
+            }
 
-        return affected > 0;
+            var column = Expression.Call(
+                typeof(EF), nameof(EF.Property), [property.ClrType], entity, Expression.Constant(property.Name));
+            var parameter = Expression.Call(
+                typeof(EF), nameof(EF.Parameter), [property.ClrType], Expression.Constant(value, property.ClrType));
+            var equal = Expression.Equal(column, parameter);
+
+            body = body is null ? equal : Expression.AndAlso(body, equal);
+        }
+
+        return context.Set<TEntity>()
+            .IgnoreQueryFilters([SoftDeleteQueryFilter.Name])
+            .FirstOrDefaultAsync(Expression.Lambda<Func<TEntity, bool>>(body!, entity), cancellationToken);
     }
 
     // === QUERY METHODS (fluent API) ===

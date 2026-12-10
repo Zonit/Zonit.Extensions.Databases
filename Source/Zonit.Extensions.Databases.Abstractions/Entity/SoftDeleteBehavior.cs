@@ -3,6 +3,10 @@ namespace Zonit.Extensions.Databases;
 /// <summary>
 /// Specifies how soft-deleted entities should be handled in queries.
 /// </summary>
+/// <remarks>
+/// Set per query with <c>WithDeleted()</c> (<see cref="IncludeAll"/>) and <c>OnlyDeleted()</c>
+/// (<see cref="OnlyDeleted"/>); queries default to <see cref="ExcludeDeleted"/>.
+/// </remarks>
 public enum SoftDeleteBehavior
 {
     /// <summary>

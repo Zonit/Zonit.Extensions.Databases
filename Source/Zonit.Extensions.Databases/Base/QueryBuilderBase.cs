@@ -192,6 +192,20 @@ public abstract class QueryBuilderBase<TEntity> :
     public IFilterableQuery<TEntity> AsSplitQuery()
         => (IFilterableQuery<TEntity>)CreateWithState(State.WithSplitting(QuerySplitting.SplitQuery));
 
+    public IFilterableQuery<TEntity> WithDeleted()
+        => (IFilterableQuery<TEntity>)CreateWithState(State.WithSoftDeleteBehavior(SoftDeleteBehavior.IncludeAll));
+
+    public IFilterableQuery<TEntity> OnlyDeleted()
+    {
+        if (!typeof(ISoftDeletable).IsAssignableFrom(typeof(TEntity)))
+        {
+            throw new InvalidOperationException(
+                $"OnlyDeleted() requires {typeof(TEntity).Name} to implement {nameof(ISoftDeletable)}.");
+        }
+
+        return (IFilterableQuery<TEntity>)CreateWithState(State.WithSoftDeleteBehavior(SoftDeleteBehavior.OnlyDeleted));
+    }
+
     // === IOrderableQuery ===
 
     public IOrderedQuery<TEntity> OrderBy<TKey>(Expression<Func<TEntity, TKey>> keySelector)

@@ -107,4 +107,29 @@ public interface IFilterableQuery<TEntity> : IOrderableQuery<TEntity>
     /// </remarks>
     /// <returns>Filterable query for further chaining.</returns>
     IFilterableQuery<TEntity> AsSplitQuery();
+
+    // === SOFT DELETE ===
+
+    /// <summary>
+    /// Includes soft-deleted <see cref="ISoftDeletable"/> rows, which the <see cref="SoftDeleteQueryFilter.Name"/>
+    /// query filter hides by default.
+    /// </summary>
+    /// <remarks>
+    /// The filter is bypassed for the whole query, so soft-deleted rows of included entities are loaded too.
+    /// Other query filters still apply. No effect on an entity without the filter.
+    /// </remarks>
+    /// <returns>Filterable query for further chaining.</returns>
+    IFilterableQuery<TEntity> WithDeleted();
+
+    /// <summary>
+    /// Returns only soft-deleted rows (<c>DeletedAt != null</c>).
+    /// </summary>
+    /// <remarks>
+    /// As with <see cref="WithDeleted"/>, the filter is bypassed for the whole query, so included entities are loaded
+    /// whether deleted or not. With <c>DeleteRangeAsync</c> this purges the soft-deleted rows.
+    /// </remarks>
+    /// <returns>Filterable query for further chaining.</returns>
+    /// <exception cref="InvalidOperationException"><typeparamref name="TEntity"/> does not implement
+    /// <see cref="ISoftDeletable"/>.</exception>
+    IFilterableQuery<TEntity> OnlyDeleted();
 }

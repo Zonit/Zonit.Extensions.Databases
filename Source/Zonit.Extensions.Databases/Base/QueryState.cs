@@ -132,6 +132,12 @@ public sealed record QueryState<TEntity> where TEntity : class
     public QuerySplitting Splitting { get; init; }
 
     /// <summary>
+    /// Which soft-deleted <see cref="ISoftDeletable"/> rows the query returns. Default:
+    /// <see cref="SoftDeleteBehavior.ExcludeDeleted"/> (the soft-delete query filter applies).
+    /// </summary>
+    public SoftDeleteBehavior SoftDeleteBehavior { get; init; } = SoftDeleteBehavior.ExcludeDeleted;
+
+    /// <summary>
     /// Creates a new state with updated filter.
     /// </summary>
     public QueryState<TEntity> WithFilter(Expression<Func<TEntity, bool>> predicate)
@@ -217,6 +223,14 @@ public sealed record QueryState<TEntity> where TEntity : class
     public QueryState<TEntity> WithSplitting(QuerySplitting splitting)
     {
         return this with { Splitting = splitting };
+    }
+
+    /// <summary>
+    /// Creates a new state with the given soft-delete behavior.
+    /// </summary>
+    public QueryState<TEntity> WithSoftDeleteBehavior(SoftDeleteBehavior behavior)
+    {
+        return this with { SoftDeleteBehavior = behavior };
     }
 
     /// <summary>

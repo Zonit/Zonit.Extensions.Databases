@@ -363,6 +363,28 @@ public static class ModelBuilderExtensions
 #endif
 
     /// <summary>
+    /// Adds the <see cref="SoftDeleteQueryFilter.Name"/> query filter (<c>DeletedAt == null</c>) to every
+    /// <see cref="ISoftDeletable"/> entity type, so soft-deleted rows are hidden from queries (including
+    /// <c>Find</c>, includes and the repository's reads) until a query bypasses it.
+    /// </summary>
+    /// <remarks>
+    /// <c>DatabaseContextBase</c> already calls this (see its <c>EnableSoftDeleteFilter</c>); call it from
+    /// <c>ConfigureConventions</c> of a context that does not derive from it. See
+    /// <see cref="SoftDeleteQueryFilterConvention"/> for the entity types that are skipped.
+    /// </remarks>
+    /// <param name="configurationBuilder">The ModelConfigurationBuilder instance.</param>
+    /// <returns>The ModelConfigurationBuilder instance for chaining.</returns>
+    [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("EF Core isn't fully compatible with trimming.")]
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("EF Core isn't fully compatible with NativeAOT.")]
+    public static ModelConfigurationBuilder UseZonitSoftDeleteFilter(this ModelConfigurationBuilder configurationBuilder)
+    {
+        ArgumentNullException.ThrowIfNull(configurationBuilder);
+
+        configurationBuilder.Conventions.Add(_ => new SoftDeleteQueryFilterConvention());
+        return configurationBuilder;
+    }
+
+    /// <summary>
     /// Configures conventions for Zonit Value Objects using EF Core 7+ ConfigureConventions.
     /// Use this in your DbContext's ConfigureConventions method for automatic configuration.
     /// </summary>

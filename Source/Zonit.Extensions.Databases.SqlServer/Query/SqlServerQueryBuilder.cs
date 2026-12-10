@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
 using Zonit.Extensions.Databases.Accessors;
+using Zonit.Extensions.Databases.SqlServer.Extensions;
 
 namespace Zonit.Extensions.Databases.SqlServer;
 
@@ -152,7 +153,7 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     /// <param name="projection">See <see cref="ExecuteAsync{TResult}"/>.</param>
     private IQueryable<TEntity> BuildQuery(DbContext context, LambdaExpression? projection = null)
     {
-        IQueryable<TEntity> query = ApplySplitting(context.Set<TEntity>(), context, projection)
+        IQueryable<TEntity> query = ApplySplitting(ApplySoftDelete(context.Set<TEntity>()), context, projection)
             .AsNoTracking();
 
         // Apply filters
@@ -208,6 +209,22 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         }
 
         return query;
+    }
+
+    /// <summary>
+    /// Applies <see cref="QueryState{TEntity}.SoftDeleteBehavior"/>: bypasses the <see cref="SoftDeleteQueryFilter.Name"/>
+    /// filter for <c>WithDeleted()</c>/<c>OnlyDeleted()</c>, and keeps only deleted rows for the latter.
+    /// </summary>
+    private IQueryable<TEntity> ApplySoftDelete(IQueryable<TEntity> query)
+    {
+        return State.SoftDeleteBehavior switch
+        {
+            SoftDeleteBehavior.IncludeAll => query.IgnoreQueryFilters([SoftDeleteQueryFilter.Name]),
+            SoftDeleteBehavior.OnlyDeleted => query
+                .IgnoreQueryFilters([SoftDeleteQueryFilter.Name])
+                .Where(SoftDeleteExpressions.Deleted<TEntity>()),
+            _ => query
+        };
     }
 
     /// <summary>
@@ -753,8 +770,9 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
-        // Ordering and paging apply, as in reads: only the selected page is updated.
-        var query = BuildBulkQuery(context.Set<TEntity>());
+        // Same rows as a read: soft-deleted ones only with WithDeleted()/OnlyDeleted(), and ordering and paging apply,
+        // so only the selected page is updated.
+        var query = BuildBulkQuery(ApplySoftDelete(context.Set<TEntity>()));
 
         var entities = await query.ToListAsync(cancellationToken).ConfigureAwait(false);
 
@@ -776,9 +794,18 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
+        // A hard delete of every matching row, soft-deleted ones included (as before the soft-delete filter existed);
+        // OnlyDeleted() narrows it to the soft-deleted rows, which purges them.
+        IQueryable<TEntity> query = context.Set<TEntity>().IgnoreQueryFilters([SoftDeleteQueryFilter.Name]);
+
+        if (State.SoftDeleteBehavior == SoftDeleteBehavior.OnlyDeleted)
+        {
+            query = query.Where(SoftDeleteExpressions.Deleted<TEntity>());
+        }
+
         // Ordering and paging apply, as in reads: only the selected page is deleted. EF Core translates a paged
         // ExecuteDelete by selecting the page's keys in a subquery.
-        var query = BuildBulkQuery(context.Set<TEntity>());
+        query = BuildBulkQuery(query);
 
         return await query.ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
     }

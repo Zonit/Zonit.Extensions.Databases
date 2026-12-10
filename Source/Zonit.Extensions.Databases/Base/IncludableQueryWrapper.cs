@@ -125,6 +125,12 @@ internal sealed class IncludableQueryWrapper<TEntity, TProperty> : IIncludableQu
     public IFilterableQuery<TEntity> AsSplitQuery()
         => _queryBuilder.AsSplitQuery();
 
+    public IFilterableQuery<TEntity> WithDeleted()
+        => _queryBuilder.WithDeleted();
+
+    public IFilterableQuery<TEntity> OnlyDeleted()
+        => _queryBuilder.OnlyDeleted();
+
     // === IOrderableQuery (delegates to underlying builder) ===
 
     public IOrderedQuery<TEntity> OrderBy<TKey>(Expression<Func<TEntity, TKey>> keySelector)

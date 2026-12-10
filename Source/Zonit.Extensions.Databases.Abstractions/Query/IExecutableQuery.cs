@@ -97,6 +97,7 @@ public interface IExecutableQuery<TEntity> where TEntity : class
     /// <remarks>
     /// Paging without an ordering selects an arbitrary page, as in reads: order the query to choose the rows.
     /// Up to 1.1.4 the ordering and the paging were ignored and every entity matching the filter was updated.
+    /// Soft-deleted rows are updated only with <c>WithDeleted()</c>/<c>OnlyDeleted()</c>, as for reads.
     /// </remarks>
     /// <param name="updateAction">Action to apply to each entity.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -111,6 +112,8 @@ public interface IExecutableQuery<TEntity> where TEntity : class
     /// <remarks>
     /// Paging without an ordering selects an arbitrary page, as in reads: order the query to choose the rows.
     /// Up to 1.1.4 the ordering and the paging were ignored and every entity matching the filter was deleted.
+    /// A permanent delete, also of soft-deleted <see cref="ISoftDeletable"/> rows that match (the soft-delete query
+    /// filter is bypassed). <c>OnlyDeleted().DeleteRangeAsync()</c> purges only the soft-deleted rows.
     /// </remarks>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Number of deleted entities.</returns>

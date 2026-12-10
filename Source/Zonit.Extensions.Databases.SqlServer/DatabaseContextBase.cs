@@ -27,8 +27,21 @@ public abstract class DatabaseContextBase(DbContextOptions options) : DbContext(
     protected virtual bool AutoIgnoreExtensionProperties => true;
 
     /// <summary>
+    /// Gets whether the <see cref="SoftDeleteQueryFilter.Name"/> query filter hides soft-deleted
+    /// <see cref="ISoftDeletable"/> rows. Default is true. Override and return false to see them in every query, as
+    /// before 11.0.0.
+    /// </summary>
+    /// <remarks>
+    /// Bypass it per query with <c>WithDeleted()</c>/<c>OnlyDeleted()</c>, or with
+    /// <c>IgnoreQueryFilters([SoftDeleteQueryFilter.Name])</c> in your own EF Core queries. See
+    /// <see cref="SoftDeleteQueryFilterConvention"/> for the entity types that are skipped.
+    /// </remarks>
+    protected virtual bool EnableSoftDeleteFilter => true;
+
+    /// <summary>
     /// Configures conventions for Zonit Value Objects: every property of a value object type (<c>Title</c>, <c>Price</c>,
     /// <c>Culture</c>, ...) gets its value converter and column facets (max length, precision) by convention.
+    /// Also adds the soft-delete query filter (see <see cref="EnableSoftDeleteFilter"/>).
     /// Override this method to add additional conventions, but always call base.ConfigureConventions(configurationBuilder).
     /// </summary>
     /// <remarks>
@@ -40,6 +53,9 @@ public abstract class DatabaseContextBase(DbContextOptions options) : DbContext(
     {
         // Automatically configure Zonit Value Objects conventions
         configurationBuilder.UseZonitValueObjectConventions();
+
+        if (EnableSoftDeleteFilter)
+            configurationBuilder.UseZonitSoftDeleteFilter();
 
         base.ConfigureConventions(configurationBuilder);
     }
@@ -94,8 +110,21 @@ public abstract class DatabaseContextBase<TContext> : DbContext where TContext :
     protected virtual bool AutoIgnoreExtensionProperties => true;
 
     /// <summary>
+    /// Gets whether the <see cref="SoftDeleteQueryFilter.Name"/> query filter hides soft-deleted
+    /// <see cref="ISoftDeletable"/> rows. Default is true. Override and return false to see them in every query, as
+    /// before 11.0.0.
+    /// </summary>
+    /// <remarks>
+    /// Bypass it per query with <c>WithDeleted()</c>/<c>OnlyDeleted()</c>, or with
+    /// <c>IgnoreQueryFilters([SoftDeleteQueryFilter.Name])</c> in your own EF Core queries. See
+    /// <see cref="SoftDeleteQueryFilterConvention"/> for the entity types that are skipped.
+    /// </remarks>
+    protected virtual bool EnableSoftDeleteFilter => true;
+
+    /// <summary>
     /// Configures conventions for Zonit Value Objects: every property of a value object type (<c>Title</c>, <c>Price</c>,
     /// <c>Culture</c>, ...) gets its value converter and column facets (max length, precision) by convention.
+    /// Also adds the soft-delete query filter (see <see cref="EnableSoftDeleteFilter"/>).
     /// Override this method to add additional conventions, but always call base.ConfigureConventions(configurationBuilder).
     /// </summary>
     /// <remarks>
@@ -107,6 +136,9 @@ public abstract class DatabaseContextBase<TContext> : DbContext where TContext :
     {
         // Automatically configure Zonit Value Objects conventions
         configurationBuilder.UseZonitValueObjectConventions();
+
+        if (EnableSoftDeleteFilter)
+            configurationBuilder.UseZonitSoftDeleteFilter();
 
         base.ConfigureConventions(configurationBuilder);
     }

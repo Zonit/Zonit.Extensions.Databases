@@ -52,7 +52,7 @@ public interface IDatabaseRepository<TEntity> where TEntity : class
     /// </summary>
     /// <param name="id">The primary key value.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The entity or null if not found.</returns>
+    /// <returns>The entity or null if not found (or soft-deleted, while the soft-delete query filter applies).</returns>
     Task<TEntity?> GetByIdAsync(int id, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -60,7 +60,7 @@ public interface IDatabaseRepository<TEntity> where TEntity : class
     /// </summary>
     /// <param name="id">The primary key value.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The entity or null if not found.</returns>
+    /// <returns>The entity or null if not found (or soft-deleted, while the soft-delete query filter applies).</returns>
     Task<TEntity?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -113,6 +113,10 @@ public interface IDatabaseRepository<TEntity> where TEntity : class
     /// Inserts or updates an entity (upsert).
     /// If the entity exists by primary key, it's updated. Otherwise, it's inserted.
     /// </summary>
+    /// <remarks>
+    /// A soft-deleted row with the same key counts as existing: it is overwritten with all values of
+    /// <paramref name="entity"/>, including <c>DeletedAt</c> (so a <see langword="null"/> one restores it).
+    /// </remarks>
     /// <param name="entity">The entity to upsert.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The upserted entity.</returns>
@@ -134,6 +138,10 @@ public interface IDatabaseRepository<TEntity> where TEntity : class
     /// Deletes an entity by its integer ID. If the entity implements <see cref="ISoftDeletable"/> and <paramref name="forceDelete"/> is false,
     /// performs a soft delete (sets DeletedAt and calls OnSoftDelete). Otherwise, permanently removes the entity.
     /// </summary>
+    /// <remarks>
+    /// A soft-deleted row is found too, so <paramref name="forceDelete"/> removes it; a soft delete of it returns
+    /// <see langword="false"/> and keeps its DeletedAt.
+    /// </remarks>
     /// <param name="id">The entity ID.</param>
     /// <param name="forceDelete">If true, permanently deletes even if entity supports soft delete. Default is false.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -144,6 +152,10 @@ public interface IDatabaseRepository<TEntity> where TEntity : class
     /// Deletes an entity by its GUID ID. If the entity implements <see cref="ISoftDeletable"/> and <paramref name="forceDelete"/> is false,
     /// performs a soft delete (sets DeletedAt and calls OnSoftDelete). Otherwise, permanently removes the entity.
     /// </summary>
+    /// <remarks>
+    /// A soft-deleted row is found too, so <paramref name="forceDelete"/> removes it; a soft delete of it returns
+    /// <see langword="false"/> and keeps its DeletedAt.
+    /// </remarks>
     /// <param name="id">The entity ID.</param>
     /// <param name="forceDelete">If true, permanently deletes even if entity supports soft delete. Default is false.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -157,7 +169,8 @@ public interface IDatabaseRepository<TEntity> where TEntity : class
     /// </summary>
     /// <param name="id">The entity ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>True if the entity was restored.</returns>
+    /// <returns>True if the entity was restored; false if it does not exist or is not deleted.</returns>
+    /// <exception cref="InvalidOperationException">The entity does not implement <see cref="ISoftDeletable"/>.</exception>
     Task<bool> RestoreAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -165,7 +178,8 @@ public interface IDatabaseRepository<TEntity> where TEntity : class
     /// </summary>
     /// <param name="id">The entity ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>True if the entity was restored.</returns>
+    /// <returns>True if the entity was restored; false if it does not exist or is not deleted.</returns>
+    /// <exception cref="InvalidOperationException">The entity does not implement <see cref="ISoftDeletable"/>.</exception>
     Task<bool> RestoreAsync(int id, CancellationToken cancellationToken = default);
 
     // === QUERY METHODS (fluent API) ===
