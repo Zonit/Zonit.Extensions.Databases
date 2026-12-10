@@ -343,6 +343,8 @@ Inherit from `DatabaseContextBase<T>` to automatically enable EF Core converters
 
 `IpAddress` and `Country` come from the net10-only `Zonit.Extensions` 10.0 line, so their conventions exist only in the net10.0 build. Their reads are lenient: a stored value that does not parse, including a `CHAR(2)` column's padded empty value, reads as `Empty` instead of failing the query.
 
+`Url` reads absolute and relative URLs back as stored, with the rule `Url.TryCreate(value, allowRelative: true, ...)` applies; a stored value that does not parse reads as `Url.Empty` instead of failing the query. Up to 1.1.4 a relative URL, which `Url.TryCreate`, the implicit conversion from `string` and the JSON reader accept, failed the query on read.
+
 ```csharp
 public class Article
 {

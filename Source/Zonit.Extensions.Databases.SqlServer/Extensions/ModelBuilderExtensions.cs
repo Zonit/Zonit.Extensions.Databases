@@ -508,16 +508,27 @@ public class MoneyConverter : ValueConverter<Money, decimal>
 
 /// <summary>
 /// Value converter for Url value object.
-/// Handles null/empty values from database by returning default (empty) Url.
+/// Reads leniently, with the rule <see cref="Url.TryCreate(string, bool, out Url)"/> applies when relative
+/// addresses are allowed: an absolute or a relative URL reads back as stored, and a value that does not parse (or is
+/// empty) reads as <see cref="Url.Empty"/> instead of failing the query.
 /// </summary>
+/// <remarks>
+/// Up to 1.1.4 the read used the absolute-only constructor, so a relative URL stored through
+/// <c>Url.TryCreate</c>, the implicit conversion from <c>string</c> or the JSON reader (which accept relative URLs)
+/// threw <see cref="UriFormatException"/> and failed the whole query, and a protocol-relative URL
+/// (<c>//cdn.example.com/x</c>) read back as <c>file://cdn.example.com/x</c>.
+/// </remarks>
 public class UrlConverter : ValueConverter<Url, string>
 {
     public UrlConverter()
         : base(
             v => v.Value,
-            v => string.IsNullOrWhiteSpace(v) ? default : new Url(v))
+            v => Read(v))
     {
     }
+
+    private static Url Read(string value)
+        => Url.TryCreate(value, true, out var url) ? url : Url.Empty;
 }
 
 /// <summary>
