@@ -915,6 +915,14 @@ Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10
   unchanged. It now writes only the changed columns of the changed rows and counts only those.
 - **Value-object configuration**: `DatabaseContextBase` used to overwrite your own `HasMaxLength`/`HasPrecision` on a
   value-object property; it now applies, so the next migration may change those columns.
+- **Stored value objects always read back** (Zonit.Extensions 11.0 is stricter on input). `Currency` accepts only ISO
+  4217 and listed crypto codes, `Title`/`Description` count `MaxLength` in UTF-16 chars rather than graphemes, and
+  `Url` is capped at 2048. Rows are an archive, so the converters read through `Currency.FromStorage`,
+  `Title.FromStorage`, `Description.FromStorage` and `Url.FromStorage`: a code 1.1.x accepted that is no longer
+  listed, or a title, description or URL past the new limit (possible in a column configured wider than the default,
+  or a JSON column), reads back unchanged and writes back unchanged, instead of failing the query. New input is still
+  checked strictly. Nothing to do for the default mappings; a converter of your own that calls `new Currency(v)`,
+  `new Title(v)` or `Url.TryCreate` should call `FromStorage` instead.
 - **Split queries**: only queries that load a collection are split, and the context's `UseQuerySplittingBehavior` is
   respected. A split query can throw `DbQueryConcurrencyException` (see
   [Single and Split Queries](#single-and-split-queries)).

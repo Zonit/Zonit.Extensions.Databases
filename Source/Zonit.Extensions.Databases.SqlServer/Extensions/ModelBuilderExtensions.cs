@@ -372,15 +372,21 @@ public class CultureConverter : ValueConverter<Culture, string>
 
 /// <summary>
 /// Value converter for Currency value object.
-/// Stores the alphabetic currency code (e.g., "USD", "PLN", "BTC").
-/// Handles null/empty values from database by returning default (empty) Currency.
+/// Stores the alphabetic currency code (e.g., "USD", "PLN", "BTC") and reads it back through
+/// <see cref="Currency.FromStorage"/>: null or empty reads as <see cref="Currency.Empty"/>, and a code that is
+/// no longer listed reads back unchanged instead of failing the query.
 /// </summary>
+/// <remarks>
+/// Stored rows are an archive. Since 11.0 <see cref="Currency"/> accepts only ISO 4217 and listed crypto codes as
+/// input, but 1.1.x took any 2–10 letters and digits; reading through the constructor would make such a row
+/// unreadable. The code writes back unchanged, so loading and re-saving the row does not rewrite it.
+/// </remarks>
 public class CurrencyConverter : ValueConverter<Currency, string>
 {
     public CurrencyConverter()
         : base(
             v => v.Code,
-            v => string.IsNullOrWhiteSpace(v) ? default : new Currency(v))
+            v => Currency.FromStorage(v))
     {
     }
 }
@@ -401,28 +407,36 @@ public class UrlSlugConverter : ValueConverter<UrlSlug, string>
 
 /// <summary>
 /// Value converter for Title value object.
-/// Handles null/empty values from database by returning default (empty) Title.
+/// Reads through <see cref="Title.FromStorage"/>: null or empty reads as <see cref="Title.Empty"/>, and text an
+/// earlier version accepted reads back unchanged, past <see cref="Title.MaxLength"/> too.
 /// </summary>
+/// <remarks>
+/// The default column (<c>nvarchar(60)</c>) never holds more than 60 UTF-16 chars, which is the 11.0 limit. A column
+/// configured wider, or a JSON column, can hold a title 1.1.x accepted by graphemes (31 emoji = 62 chars); it reads
+/// back instead of failing the query.
+/// </remarks>
 public class TitleConverter : ValueConverter<Title, string>
 {
     public TitleConverter()
         : base(
             v => v.Value,
-            v => string.IsNullOrWhiteSpace(v) ? default : new Title(v))
+            v => Title.FromStorage(v))
     {
     }
 }
 
 /// <summary>
 /// Value converter for Description value object.
-/// Handles null/empty values from database by returning default (empty) Description.
+/// Reads through <see cref="Description.FromStorage"/>: null or empty reads as <see cref="Description.Empty"/>, and
+/// text an earlier version accepted reads back unchanged, past <see cref="Description.MaxLength"/> too (see
+/// <see cref="TitleConverter"/>).
 /// </summary>
 public class DescriptionConverter : ValueConverter<Description, string>
 {
     public DescriptionConverter()
         : base(
             v => v.Value,
-            v => string.IsNullOrWhiteSpace(v) ? default : new Description(v))
+            v => Description.FromStorage(v))
     {
     }
 }
@@ -470,9 +484,9 @@ public class MoneyConverter : ValueConverter<Money, decimal>
 
 /// <summary>
 /// Value converter for Url value object.
-/// Reads leniently, with the rule <see cref="Url.TryCreate(string, bool, out Url)"/> applies when relative
-/// addresses are allowed: an absolute or a relative URL reads back as stored, and a value that does not parse (or is
-/// empty) reads as <see cref="Url.Empty"/> instead of failing the query.
+/// Reads through <see cref="Url.FromStorage"/>: an absolute or a relative URL reads back as stored, past
+/// <see cref="Url.MaxLength"/> (2048, the default column width, enforced on input since 11.0) too, and a value that
+/// does not parse (or is empty) reads as <see cref="Url.Empty"/> instead of failing the query.
 /// </summary>
 /// <remarks>
 /// Up to 1.1.4 the read used the absolute-only constructor, so a relative URL stored through
@@ -489,8 +503,7 @@ public class UrlConverter : ValueConverter<Url, string>
     {
     }
 
-    private static Url Read(string value)
-        => Url.TryCreate(value, true, out var url) ? url : Url.Empty;
+    private static Url Read(string value) => Url.FromStorage(value);
 }
 
 /// <summary>
