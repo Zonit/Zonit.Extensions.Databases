@@ -211,8 +211,13 @@ public interface IDatabaseRepository<TEntity> where TEntity : class
     /// <summary>
     /// Takes a specified number of entities.
     /// </summary>
-    /// <param name="count">Number of entities to take.</param>
+    /// <param name="count">
+    /// Number of entities to take. Zero is allowed and gives an empty result, the same as a query that matches no rows
+    /// (for example <c>GetListAsync</c> returns <see langword="null"/> and <c>CountAsync</c> returns 0); the database is
+    /// not queried.
+    /// </param>
     /// <returns>Executable query.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is negative.</exception>
     IExecutableQuery<TEntity> Take(int count);
 
     /// <summary>

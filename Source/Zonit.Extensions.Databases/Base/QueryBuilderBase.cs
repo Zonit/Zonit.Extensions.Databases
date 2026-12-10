@@ -218,19 +218,20 @@ public abstract class QueryBuilderBase<TEntity> :
     }
 
     IExecutableQuery<TEntity> IPageableQuery<TEntity>.Take(int count)
-    {
-        if (count <= 0)
-            throw new ArgumentOutOfRangeException(nameof(count), "Take count must be positive.");
-
-        return CreateWithState(State.WithTake(count));
-    }
+        => TakeCore(count);
 
     // === ISkippedQuery ===
 
     IExecutableQuery<TEntity> ISkippedQuery<TEntity>.Take(int count)
+        => TakeCore(count);
+
+    /// <summary>
+    /// Take(0) is valid and means "no rows", as in LINQ and EF Core; only negative counts are rejected.
+    /// </summary>
+    private QueryBuilderBase<TEntity> TakeCore(int count)
     {
-        if (count <= 0)
-            throw new ArgumentOutOfRangeException(nameof(count), "Take count must be positive.");
+        if (count < 0)
+            throw new ArgumentOutOfRangeException(nameof(count), "Take count cannot be negative.");
 
         return CreateWithState(State.WithTake(count));
     }

@@ -156,6 +156,9 @@ var page = await repo
     .GetListAsync();
 ```
 
+`Take(0)` is valid and returns the same as a query that matches no rows (`GetListAsync` returns `null`,
+`CountAsync` returns `0`) without querying the database. A negative count throws `ArgumentOutOfRangeException`.
+
 ### Count and Exists
 
 ```csharp

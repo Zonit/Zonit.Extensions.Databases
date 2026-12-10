@@ -51,6 +51,12 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         _contextFactory = contextFactory;
     }
 
+    /// <summary>
+    /// <see langword="true"/> after <c>Take(0)</c>: the query cannot return or affect any row, so the executors return
+    /// the empty result without creating a context or querying the database.
+    /// </summary>
+    private bool IsEmptyPage => State.Take == 0;
+
     /// <inheritdoc />
     protected override QueryBuilderBase<TEntity> CreateWithState(QueryState<TEntity> state)
     {
@@ -465,6 +471,9 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
     public override async Task<TEntity?> GetFirstAsync(CancellationToken cancellationToken = default)
     {
+        if (IsEmptyPage)
+            return null;
+
         var query = await BuildQueryAsync(cancellationToken);
         var result = await query.FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
 
@@ -485,6 +494,10 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
     public override async Task<IReadOnlyList<TEntity>?> GetListAsync(CancellationToken cancellationToken = default)
     {
+        // Same result as a query that matches no rows.
+        if (IsEmptyPage)
+            return null;
+
         var query = await BuildQueryAsync(cancellationToken);
         var result = await query.ToListAsync(cancellationToken).ConfigureAwait(false);
 
@@ -510,6 +523,9 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         Expression<Func<TEntity, TResult>> selector,
         CancellationToken cancellationToken = default)
     {
+        if (IsEmptyPage)
+            return null;
+
         var query = await BuildQueryAsync(cancellationToken);
         var result = await query.Select(selector).ToListAsync(cancellationToken).ConfigureAwait(false);
         return result.Count == 0 ? null : result;
@@ -517,18 +533,28 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
     public override async Task<bool> AnyAsync(CancellationToken cancellationToken = default)
     {
+        if (IsEmptyPage)
+            return false;
+
         var query = await BuildQueryAsync(cancellationToken);
         return await query.AnyAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public override async Task<int> CountAsync(CancellationToken cancellationToken = default)
     {
+        if (IsEmptyPage)
+            return 0;
+
         var query = await BuildQueryAsync(cancellationToken);
         return await query.CountAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public override async Task<int?> UpdateRangeAsync(Action<TEntity> updateAction, CancellationToken cancellationToken = default)
     {
+        // Take(0) selects no rows, so nothing is updated (same result as when no row matches).
+        if (IsEmptyPage)
+            return null;
+
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
         var query = context.Set<TEntity>().AsSplitQuery();
@@ -552,6 +578,10 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
     public override async Task<int> DeleteRangeAsync(CancellationToken cancellationToken = default)
     {
+        // Take(0) selects no rows, so nothing is deleted.
+        if (IsEmptyPage)
+            return 0;
+
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
         var query = context.Set<TEntity>().AsQueryable();

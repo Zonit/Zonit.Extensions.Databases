@@ -18,7 +18,12 @@ public interface IPageableQuery<TEntity> : IExecutableQuery<TEntity>
     /// <summary>
     /// Takes N records. Cannot be called after Skip (use ISkippedQuery.Take instead).
     /// </summary>
-    /// <param name="count">Number of records to take.</param>
+    /// <param name="count">
+    /// Number of records to take. Zero is allowed and gives an empty result, the same as a query that matches no rows
+    /// (for example <c>GetListAsync</c> returns <see langword="null"/> and <c>CountAsync</c> returns 0); the database is
+    /// not queried.
+    /// </param>
     /// <returns>Executable query (no more pagination allowed).</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is negative.</exception>
     IExecutableQuery<TEntity> Take(int count);
 }
