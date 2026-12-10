@@ -125,10 +125,15 @@ var blog = await repo
     .Where(x => x.Id == blogId)
     .GetAsync();
 
-// Collection includes (same method, different signature)
+// Collection includes - ThenInclude continues from each element, as in EF Core
 var blog = await repo
     .Include(x => x.Comments)
         .ThenInclude(c => c.Author)
+    .GetAsync();
+
+// Filtered collection include
+var blog = await repo
+    .Include(x => x.Comments.Where(c => c.IsApproved))
     .GetAsync();
 ```
 

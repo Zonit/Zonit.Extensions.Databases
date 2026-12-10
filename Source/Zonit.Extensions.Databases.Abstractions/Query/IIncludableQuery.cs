@@ -6,9 +6,15 @@ namespace Zonit.Extensions.Databases;
 /// Query with pending Include that can chain ThenInclude for nested navigation properties.
 /// Follows EF Core's Include/ThenInclude pattern.
 /// </summary>
+/// <remarks>
+/// After a collection navigation (for example <c>Include(b => b.Posts)</c> with a <c>List&lt;Post&gt;</c> property),
+/// <c>ThenInclude(p => p.Comments)</c> binds to
+/// <see cref="IncludableQueryExtensions.ThenInclude{TEntity, TPreviousProperty, TProperty}"/> and continues from the
+/// elements, as in EF Core.
+/// </remarks>
 /// <typeparam name="TEntity">The root entity type being queried.</typeparam>
 /// <typeparam name="TProperty">The type of the included navigation property.</typeparam>
-public interface IIncludableQuery<TEntity, TProperty> : IFilterableQuery<TEntity>
+public interface IIncludableQuery<TEntity, TProperty> : IFilterableQuery<TEntity>, IThenIncludableQuery<TEntity, TProperty>
     where TEntity : class
 {
     /// <summary>

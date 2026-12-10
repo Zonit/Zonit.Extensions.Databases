@@ -140,51 +140,60 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     /// </summary>
     private IQueryable<TEntity> ApplyIncludeRecursive(IQueryable<TEntity> query, IncludeInfo include)
     {
-        // AOT-safe Include using Expression.Call
-        var includeCall = Expression.Call(
-            typeof(EntityFrameworkQueryableExtensions),
-            nameof(EntityFrameworkQueryableExtensions.Include),
-            [typeof(TEntity), include.PropertyType],
-            query.Expression,
-            Expression.Quote(include.Expression));
-
-        var includableQuery = query.Provider.CreateQuery<TEntity>(includeCall);
+        var includableQuery = ApplyIncludeAot(query, include);
 
         // Apply ThenIncludes recursively using expression tree manipulation
         foreach (var thenInclude in include.ThenIncludes)
         {
-            includableQuery = ApplyThenIncludeAot(includableQuery, include, thenInclude);
+            includableQuery = ApplyThenIncludeAot(includableQuery, thenInclude);
         }
 
         return includableQuery;
     }
 
     /// <summary>
+    /// AOT-safe Include using Expression.Call.
+    /// </summary>
+    /// <remarks>
+    /// The <c>TProperty</c> type argument is the type the lambda returns, not <see cref="IncludeInfo.PropertyType"/>:
+    /// for a collection include that is the collection type (for example <c>IEnumerable&lt;Post&gt;</c> for a filtered
+    /// include), which is what EF Core's <c>Include&lt;TEntity, TProperty&gt;</c> expects.
+    /// </remarks>
+    private static IQueryable<TEntity> ApplyIncludeAot(IQueryable<TEntity> query, IncludeInfo include)
+    {
+        var includeCall = Expression.Call(
+            typeof(EntityFrameworkQueryableExtensions),
+            nameof(EntityFrameworkQueryableExtensions.Include),
+            [typeof(TEntity), include.Expression.ReturnType],
+            query.Expression,
+            Expression.Quote(include.Expression));
+
+        return query.Provider.CreateQuery<TEntity>(includeCall);
+    }
+
+    /// <summary>
     /// AOT-safe ThenInclude using Expression.Call.
     /// </summary>
-    private static IQueryable<TEntity> ApplyThenIncludeAot(
-        IQueryable<TEntity> query,
-        IncludeInfo parentInclude,
-        IncludeInfo thenInclude)
+    /// <remarks>
+    /// The type arguments come from the lambda: <c>TPreviousProperty</c> is its parameter type and <c>TProperty</c>
+    /// its return type. EF Core has two <c>ThenInclude</c> overloads with these type arguments: one continues from a
+    /// reference (<c>IIncludableQueryable&lt;TEntity, TPreviousProperty&gt;</c>), the other from the elements of a
+    /// collection (<c>IIncludableQueryable&lt;TEntity, IEnumerable&lt;TPreviousProperty&gt;&gt;</c>).
+    /// <see cref="Expression.Call(Type, string, Type[], Expression[])"/> picks the one the source is assignable to.
+    /// The source is the previous Include/ThenInclude call, typed <c>IIncludableQueryable&lt;TEntity, X&gt;</c> where
+    /// <c>X</c> is the previous lambda's return type; EF's interface is covariant, so a <c>List&lt;Post&gt;</c> or
+    /// <c>IEnumerable&lt;Post&gt;</c> navigation followed by a lambda taking a <c>Post</c> resolves to the collection overload.
+    /// </remarks>
+    private static IQueryable<TEntity> ApplyThenIncludeAot(IQueryable<TEntity> query, IncludeInfo thenInclude)
     {
-        // Determine which ThenInclude overload to use based on whether parent is a collection
-        var methodName = nameof(EntityFrameworkQueryableExtensions.ThenInclude);
-
-        // Build the IIncludableQueryable type for the query
-        Type includableType = parentInclude.IsCollection
-            ? typeof(Microsoft.EntityFrameworkCore.Query.IIncludableQueryable<,>)
-                .MakeGenericType(typeof(TEntity), typeof(IEnumerable<>).MakeGenericType(parentInclude.PropertyType))
-            : typeof(Microsoft.EntityFrameworkCore.Query.IIncludableQueryable<,>)
-                .MakeGenericType(typeof(TEntity), parentInclude.PropertyType);
+        var navigationPropertyPath = thenInclude.Expression;
 
         var thenIncludeCall = Expression.Call(
             typeof(EntityFrameworkQueryableExtensions),
-            methodName,
-            parentInclude.IsCollection
-                ? [typeof(TEntity), parentInclude.PropertyType, thenInclude.PropertyType]
-                : [typeof(TEntity), parentInclude.PropertyType, thenInclude.PropertyType],
+            nameof(EntityFrameworkQueryableExtensions.ThenInclude),
+            [typeof(TEntity), navigationPropertyPath.Parameters[0].Type, navigationPropertyPath.ReturnType],
             query.Expression,
-            Expression.Quote(thenInclude.Expression));
+            Expression.Quote(navigationPropertyPath));
 
         return query.Provider.CreateQuery<TEntity>(thenIncludeCall);
     }

@@ -20,11 +20,19 @@ public sealed class IncludeInfo
 
     /// <summary>
     /// The type of the navigation property being included.
+    /// When <see cref="IsCollection"/> is <see langword="true"/> this is the element type of the collection.
     /// </summary>
+    /// <remarks>
+    /// Providers should take the type arguments for EF Core's <c>Include</c>/<c>ThenInclude</c> from
+    /// <see cref="Expression"/> (its parameter and return types), not from this property: a filtered collection include
+    /// returns <c>IEnumerable&lt;T&gt;</c>, while this property holds <c>T</c>.
+    /// </remarks>
     public required Type PropertyType { get; init; }
 
     /// <summary>
-    /// Whether this is a collection navigation property.
+    /// Whether the include was added through an overload taking a collection (<c>IEnumerable&lt;T&gt;</c>).
+    /// A collection navigation included through the non-collection overload (for example a <c>List&lt;T&gt;</c>
+    /// navigation) has this set to <see langword="false"/>.
     /// </summary>
     public bool IsCollection { get; init; }
 

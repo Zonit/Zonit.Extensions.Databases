@@ -60,6 +60,26 @@ internal sealed class IncludableQueryWrapper<TEntity, TProperty> : IIncludableQu
         return new IncludableQueryWrapper<TEntity, TNext>(_queryBuilder, thenInclude);
     }
 
+    // === IThenIncludableQuery (ThenInclude on the elements of a collection) ===
+
+    public IIncludableQuery<TEntity, TNext> ThenIncludeElement<TElement, TNext>(
+        Expression<Func<TElement, TNext?>> navigationPropertyPath)
+    {
+        ArgumentNullException.ThrowIfNull(navigationPropertyPath);
+
+        var thenInclude = new IncludeInfo
+        {
+            Expression = navigationPropertyPath,
+            EntityType = typeof(TElement),
+            PropertyType = typeof(TNext),
+            IsCollection = false
+        };
+
+        _currentInclude.ThenIncludes.Add(thenInclude);
+
+        return new IncludableQueryWrapper<TEntity, TNext>(_queryBuilder, thenInclude);
+    }
+
     // === IFilterableQuery (delegates to underlying builder) ===
 
     public IFilterableQuery<TEntity> Where(Expression<Func<TEntity, bool>> predicate)
