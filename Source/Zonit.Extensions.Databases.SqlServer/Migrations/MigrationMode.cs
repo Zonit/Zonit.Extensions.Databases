@@ -20,7 +20,8 @@ public enum MigrationMode
     /// The wait sits in a connection interceptor that <c>AddDbSqlServer</c> and <c>AddDbContextSqlServer</c> add to
     /// the context options. A context whose options are built elsewhere needs
     /// <see cref="MigrationGateExtensions.AddMigrationGate{TContext}"/>; without it the migration falls back to
-    /// <see cref="Blocking"/>.
+    /// <see cref="Blocking"/>. Design-time tools (<c>dotnet ef</c>) neither wait nor trigger the migration: they manage
+    /// the schema themselves.
     /// </remarks>
     Gated,
 

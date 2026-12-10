@@ -335,6 +335,8 @@ builder.Services.AddTransient<IBlogRepository, BlogRepository>();
 
 Migrations of the same context type never run concurrently within one process.
 
+Design-time tools (`dotnet ef`, the Package Manager Console) build the app without starting it. For them (`EF.IsDesignTime`) startup migrations are off and nothing waits, so `dotnet ef database update <migration>` and `dotnet ef migrations remove` act on the schema as it is.
+
 #### Settings
 
 Per context, for example inside a plugin:

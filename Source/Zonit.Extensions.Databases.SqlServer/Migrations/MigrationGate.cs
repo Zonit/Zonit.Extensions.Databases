@@ -62,7 +62,9 @@ internal sealed class MigrationRunner<TContext>(IDbContextFactory<TContext> cont
 /// connections would wait for it.
 /// </para>
 /// <para>
-/// In every plan other than <see cref="MigrationPlan.Gated"/> the gate is open from the start.
+/// In every plan other than <see cref="MigrationPlan.Gated"/> the gate is open from the start. At design time
+/// (<see cref="EF.IsDesignTime"/>: <c>dotnet ef</c>, Package Manager Console) the plan is
+/// <see cref="MigrationPlan.None"/>: the tools manage the schema themselves.
 /// </para>
 /// </remarks>
 internal sealed class MigrationGate<TContext> : IDisposable
@@ -236,6 +238,12 @@ internal sealed class MigrationGate<TContext> : IDisposable
     private MigrationPlan Decide(bool autoMigrate, MigrationMode mode, bool wired)
     {
         if (!autoMigrate)
+            return MigrationPlan.None;
+
+        // Design-time tools (dotnet ef, Package Manager Console) build the application without starting it and then
+        // manage the schema themselves. A database use of theirs must not apply every pending migration first:
+        // "migrations remove" or "database update <older migration>" would act on a schema they did not ask for.
+        if (EF.IsDesignTime)
             return MigrationPlan.None;
 
         switch (mode)
