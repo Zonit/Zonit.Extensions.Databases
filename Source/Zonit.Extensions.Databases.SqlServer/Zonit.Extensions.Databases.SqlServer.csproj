@@ -1,21 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+		<TargetFramework>net11.0</TargetFramework>
 		<PackageId>Zonit.Extensions.Databases.SqlServer</PackageId>
 		<Title>Zonit.Extensions.Databases.SqlServer</Title>
 		<Description>SQL Server provider for Zonit.Extensions.Databases - Entity Framework Core repository with fluent query API, ThenInclude, DTO mapping, and full-text search support.</Description>
 		<PackageTags>Zonit;Repository;CRUD;Database;SqlServer;EFCore;EntityFramework;FluentAPI;ThenInclude</PackageTags>
 	</PropertyGroup>
 
-	<!-- AOT support only for .NET 10+ -->
-	<PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+	<PropertyGroup>
 		<IsAotCompatible>true</IsAotCompatible>
 		<EnableTrimAnalyzer>true</EnableTrimAnalyzer>
-	</PropertyGroup>
-
-	<!-- Suppress AOT warnings for .NET 8/9 (not supported) -->
-	<PropertyGroup Condition="'$(TargetFramework)' != 'net10.0'">
-		<NoWarn>$(NoWarn);IL2026;IL2087;IL2090;IL2091;IL3050;IL3051</NoWarn>
 	</PropertyGroup>
 
 	<ItemGroup>

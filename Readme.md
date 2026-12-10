@@ -20,6 +20,15 @@ Install-Package Zonit.Extensions.Databases.SqlServer
 ![NuGet Version](https://img.shields.io/nuget/v/Zonit.Extensions.Databases.SqlServer.svg)
 ![NuGet](https://img.shields.io/nuget/dt/Zonit.Extensions.Databases.SqlServer.svg)
 
+### Versions
+
+The package major tracks .NET and EF Core:
+
+| Package line | Target | EF Core | Zonit.Extensions |
+|---|---|---|---|
+| 11.x | `net11.0` | 11 | 11.x |
+| 1.1.x | `net8.0`, `net9.0`, `net10.0` | 8 / 9 / 10 | 0.2.x |
+
 
 ## :rocket: Features
 

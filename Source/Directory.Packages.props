@@ -3,8 +3,12 @@
   <!-- Central Package Management for Zonit.Extensions.Databases -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <!-- Version -->
-    <Version>1.1.5</Version>
+    <!--
+      Version: tracks the .NET / EF Core major. The 11.x line targets net11.0 + EF Core 11 only;
+      the 1.1.x line stays on net8.0/net9.0/net10.0.
+      AssemblyVersion/FileVersion derive from Version, so Version must stay numeric (no suffix).
+    -->
+    <Version>11.0.0</Version>
     <AssemblyVersion>$(Version)</AssemblyVersion>
     <FileVersion>$(Version)</FileVersion>
     <!-- Package Output -->
@@ -18,62 +22,31 @@
   </ItemGroup>
   <!-- Common Dependencies -->
   <ItemGroup>
-    <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="10.0.102" PrivateAssets="All" />
-  </ItemGroup>
-  <!-- Source Generators (netstandard2.0) -->
-  <ItemGroup>
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="4.13.0" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="3.11.0" />
-  </ItemGroup>
-  <!-- .NET 8.0 Dependencies -->
-  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0'">
-    <PackageVersion Include="Zonit.Extensions" Version="0.2.12" />
-    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
-    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="8.0.1" />
-    <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="8.0.34" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="8.0.22" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Abstractions" Version="8.0.22" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.22" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="8.0.22" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.22">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageVersion>
-  </ItemGroup>
-  <!-- .NET 9.0 Dependencies -->
-  <ItemGroup Condition="'$(TargetFramework)' == 'net9.0'">
-    <PackageVersion Include="Zonit.Extensions" Version="0.2.12" />
-    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="9.0.11" />
-    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="9.0.11" />
-    <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="9.0.23" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="9.0.11" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Abstractions" Version="9.0.11" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="9.0.11" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="9.0.11" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.11">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageVersion>
-  </ItemGroup>
-  <!-- .NET 10.0 Dependencies -->
-  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
-    <!-- net10-only line (adds IpAddress, Country, Percent, Slug and UserAgent). A prerelease: packing warns NU5104 for this group. -->
-    <PackageVersion Include="Zonit.Extensions" Version="10.0.0-preview.29" />
-    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.2" />
-    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.2" />
-    <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.2" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Abstractions" Version="10.0.2" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.2" />
+    <PackageVersion Include="Zonit.Extensions" Version="11.0.0-preview.1" />
     <!--
-      Security floor for the SqlServer package, not an API we use. EF Core SqlServer 10.0.2 brings
-      Microsoft.Data.SqlClient 6.1.1, which brings System.Security.Cryptography.Pkcs 9.0.4:
-      GHSA-846f-f764-76mx (high) and GHSA-2fmv-rv2c-59x7 (moderate), fixed in 9.0.21 / 10.0.13.
-      The direct reference travels to consumers in our nuspec. net8.0/net9.0 do not get Pkcs.
+      Microsoft.SourceLink.GitHub is deliberately NOT referenced. Since the .NET 8 SDK
+      SourceLink is built in; an explicit PackageReference sets SuppressImplicitGitSourceLink
+      and substitutes an older band for the SDK's own.
     -->
-    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.2" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.2">
+  </ItemGroup>
+  <!-- Source Generators (netstandard2.0): Roslyn 5.12 = SDK 11.0.100, which any net11.0 build needs anyway -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.12.0" />
+  </ItemGroup>
+  <!--
+    .NET 11 / EF Core 11 dependencies.
+    Microsoft.Extensions.Hosting.Abstractions is part of the net11.0 base framework
+    (Microsoft.NETCore.App) and needs no PackageReference (NU1510).
+  -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Abstractions" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.1">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageVersion>

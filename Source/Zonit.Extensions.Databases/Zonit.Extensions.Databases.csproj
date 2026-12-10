@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+		<TargetFramework>net11.0</TargetFramework>
 		<PackageId>Zonit.Extensions.Databases</PackageId>
 		<Title>Zonit.Extensions.Databases</Title>
 		<Description>Core database repository library for .NET with fluent query API, DTO mapping, and external data extensions. Install provider packages (SqlServer, PostgreSql, MySql) separately.</Description>
