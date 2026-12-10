@@ -41,6 +41,21 @@ public class CreateOthersMigration : Migration
 }
 
 /// <summary>
+/// A third context with one migration, <see cref="CreateThirdsMigration"/>, for tests with several contexts.
+/// </summary>
+public class ThirdMigratingDbContext(DbContextOptions<ThirdMigratingDbContext> options) : DbContext(options);
+
+[DbContext(typeof(ThirdMigratingDbContext))]
+[Migration(Id)]
+public class CreateThirdsMigration : Migration
+{
+    public const string Id = "20260101000000_CreateThirds";
+    public const string Sql = "CREATE TABLE Thirds (Id INTEGER PRIMARY KEY)";
+
+    protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.Sql(Sql);
+}
+
+/// <summary>
 /// Context whose only migration fails.
 /// </summary>
 public class BrokenMigrationDbContext(DbContextOptions<BrokenMigrationDbContext> options) : DbContext(options);
@@ -60,6 +75,8 @@ public sealed class SqliteTestDatabase : IDisposable
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"zonit-databases-tests-{Guid.NewGuid():N}.db");
 
     public string ConnectionString => $"Data Source={_path};Pooling=False";
+
+    public bool Exists => File.Exists(_path);
 
     public void Configure(DbContextOptionsBuilder options, IInterceptor? interceptor = null)
     {
@@ -134,6 +151,118 @@ public sealed class HoldingCommandInterceptor(string marker) : DbCommandIntercep
             _reached.TrySetResult();
             _release.Task.GetAwaiter().GetResult();
         }
+
+        return result;
+    }
+}
+
+/// <summary>
+/// Records which context ran each command, in order, and slows every command down so that migrations running at the
+/// same time would interleave. Commands containing <see cref="ProbeMarker"/> (the test's own queries) are not recorded.
+/// </summary>
+public sealed class MigrationCommandRecorder : DbCommandInterceptor
+{
+    public const string ProbeMarker = "'probe'";
+
+    private static readonly TimeSpan Delay = TimeSpan.FromMilliseconds(20);
+    private readonly ConcurrentQueue<Type> _commands = new();
+
+    public IReadOnlyList<Type> Commands => _commands.ToList();
+
+    /// <summary>
+    /// How many contexts' migrations overlapped at most: each context's span runs from its first recorded command to its
+    /// last.
+    /// </summary>
+    public int MaxConcurrentMigrations()
+    {
+        var commands = Commands;
+        var spans = commands
+            .Select((context, index) => (context, index))
+            .GroupBy(c => c.context)
+            .Select(g => (First: g.Min(c => c.index), Last: g.Max(c => c.index)))
+            .ToList();
+
+        return Enumerable.Range(0, commands.Count).Max(i => spans.Count(s => s.First <= i && i <= s.Last));
+    }
+
+    /// <summary>
+    /// The contexts in the order their migrations started.
+    /// </summary>
+    public IReadOnlyList<Type> MigrationOrder() => Commands.Distinct().ToList();
+
+    public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+    {
+        await RecordAsync(command, eventData, cancellationToken);
+        return result;
+    }
+
+    public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        await RecordAsync(command, eventData, cancellationToken);
+        return result;
+    }
+
+    public override async ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
+    {
+        await RecordAsync(command, eventData, cancellationToken);
+        return result;
+    }
+
+    public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+    {
+        Record(command, eventData);
+        return result;
+    }
+
+    public override InterceptionResult<int> NonQueryExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<int> result)
+    {
+        Record(command, eventData);
+        return result;
+    }
+
+    public override InterceptionResult<object> ScalarExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<object> result)
+    {
+        Record(command, eventData);
+        return result;
+    }
+
+    private async Task RecordAsync(DbCommand command, CommandEventData eventData, CancellationToken cancellationToken)
+    {
+        if (TryRecord(command, eventData))
+            await Task.Delay(Delay, cancellationToken);
+    }
+
+    private void Record(DbCommand command, CommandEventData eventData)
+    {
+        if (TryRecord(command, eventData))
+            Thread.Sleep(Delay);
+    }
+
+    private bool TryRecord(DbCommand command, CommandEventData eventData)
+    {
+        if (eventData.Context is null || command.CommandText.Contains(ProbeMarker, StringComparison.Ordinal))
+            return false;
+
+        _commands.Enqueue(eventData.Context.GetType());
+        return true;
+    }
+}
+
+/// <summary>
+/// Runs <see cref="Callback"/> before a command whose text contains <paramref name="marker"/>.
+/// </summary>
+public sealed class CallbackCommandInterceptor(string marker) : DbCommandInterceptor
+{
+    public Func<Task>? Callback { get; set; }
+
+    public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        if (Callback is not null && command.CommandText.Contains(marker, StringComparison.Ordinal))
+            await Callback();
 
         return result;
     }
@@ -279,7 +408,7 @@ public static class MigrationHosts
         IServiceCollection services,
         SqliteTestDatabase database,
         MigrationMode? mode = null,
-        HoldingCommandInterceptor? hold = null,
+        IInterceptor? hold = null,
         bool gate = true)
         where TContext : DbContext
     {
@@ -324,6 +453,16 @@ public static class MigrationHosts
     {
         await using var context = await host.Services.GetRequiredService<IDbContextFactory<TContext>>().CreateDbContextAsync();
         await context.Database.ExecuteSqlRawAsync("SELECT 1");
+    }
+
+    /// <summary>
+    /// Runs a trivial statement through the host's <typeparamref name="TContext"/> that
+    /// <see cref="MigrationCommandRecorder"/> does not record.
+    /// </summary>
+    public static async Task ProbeAsync<TContext>(IHost host) where TContext : DbContext
+    {
+        await using var context = await host.Services.GetRequiredService<IDbContextFactory<TContext>>().CreateDbContextAsync();
+        await context.Database.ExecuteSqlRawAsync("SELECT " + MigrationCommandRecorder.ProbeMarker);
     }
 
     /// <summary>

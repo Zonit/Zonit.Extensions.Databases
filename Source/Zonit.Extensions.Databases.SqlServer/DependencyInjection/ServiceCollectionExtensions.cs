@@ -286,7 +286,7 @@ public static class ServiceCollectionExtensions
         if (services.Any(descriptor => descriptor.ServiceType == typeof(MigrationRegistration<TContext>)))
             return services;
 
-        services.AddSingleton(new MigrationRegistration<TContext>(DatabaseMigrator<TContext>.MigrateAsync));
+        services.AddSingleton(new MigrationRegistration<TContext>(DatabaseMigrator<TContext>.ApplyAsync));
         services.TryAddSingleton<MigrationRunner<TContext>>();
 
         // Health check "database-migrations": inert unless the host calls AddHealthChecks().

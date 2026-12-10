@@ -27,7 +27,8 @@ internal enum MigrationPlan
 
 /// <summary>
 /// Registered by <c>AddDbMigrationSqlServer</c>: marks <typeparamref name="TContext"/> for startup migrations and
-/// carries the migration routine, so that its dynamic-code requirement stays on the registration method.
+/// carries the migration routine, so that its dynamic-code requirement stays on the registration method. The routine
+/// applies the pending migrations; its caller holds the <see cref="MigrationQueue"/> turn.
 /// </summary>
 internal sealed class MigrationRegistration<TContext>(Func<IDbContextFactory<TContext>, ILogger?, CancellationToken, Task> migrate)
     where TContext : DbContext
@@ -60,6 +61,12 @@ internal sealed class MigrationRunner<TContext>(IDbContextFactory<TContext> cont
 /// <para>
 /// The migration runs on its own flow, which bypasses the gate (an <see cref="AsyncLocal{T}"/>): otherwise its own
 /// connections would wait for it.
+/// </para>
+/// <para>
+/// Migrations run one at a time in the process (<see cref="MigrationQueue"/>). Starting the migration takes its place in
+/// the queue at once, so contexts migrate in the order their migrations started, which is registration order for the
+/// host start. Each gate opens as soon as its own migration has been applied. A migration that uses another context
+/// whose gate is still closed fails at once: that context is queued behind it, so the wait would never end.
 /// </para>
 /// <para>
 /// In every plan other than <see cref="MigrationPlan.Gated"/> the gate is open from the start. At design time
@@ -175,6 +182,7 @@ internal sealed class MigrationGate<TContext> : IMigrationGate, IDisposable
     /// Blocks until the gate is open. Returns at once when it is open or on the migration's own flow.
     /// </summary>
     /// <exception cref="DatabaseMigrationException">The migration failed.</exception>
+    /// <exception cref="InvalidOperationException">Called from another context's migration.</exception>
     public void Wait()
     {
         if (_bypass.Value)
@@ -183,6 +191,8 @@ internal sealed class MigrationGate<TContext> : IMigrationGate, IDisposable
         var gate = Open(wired: true);
         if (gate.IsCompletedSuccessfully)
             return;
+
+        ThrowIfInsideAnotherMigration();
 
         try
         {
@@ -199,6 +209,7 @@ internal sealed class MigrationGate<TContext> : IMigrationGate, IDisposable
     /// </summary>
     /// <exception cref="DatabaseMigrationException">The migration failed.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled first.</exception>
+    /// <exception cref="InvalidOperationException">Called from another context's migration.</exception>
     public async ValueTask WaitAsync(CancellationToken cancellationToken)
     {
         if (_bypass.Value)
@@ -207,6 +218,8 @@ internal sealed class MigrationGate<TContext> : IMigrationGate, IDisposable
         var gate = Open(wired: true);
         if (gate.IsCompletedSuccessfully)
             return;
+
+        ThrowIfInsideAnotherMigration();
 
         try
         {
@@ -244,6 +257,21 @@ internal sealed class MigrationGate<TContext> : IMigrationGate, IDisposable
     }
 
     public void Dispose() => CancelMigration();
+
+    /// <summary>
+    /// Migrations run one at a time: this context's migration is queued behind the one the current flow runs, so
+    /// waiting for it here would never end.
+    /// </summary>
+    private static void ThrowIfInsideAnotherMigration()
+    {
+        if (MigrationQueue.Current is { } migrating)
+        {
+            throw new InvalidOperationException(
+                $"The migration of {migrating.Name} uses {typeof(TContext).Name}, whose own migration has not been " +
+                "applied yet. Startup migrations run one at a time, so the migration would wait forever. A migration " +
+                "must not use another context.");
+        }
+    }
 
     private (bool AutoMigrate, MigrationMode Mode) ReadSettings()
     {
@@ -316,23 +344,29 @@ internal sealed class MigrationGate<TContext> : IMigrationGate, IDisposable
 
         lifetime?.ApplicationStopping.Register(static state => ((MigrationGate<TContext>)state!).CancelMigration(), this);
 
+        // Take the place in the migration queue now, so that migrations run in the order they were started. Cancelled
+        // (and never run) when the application stops first.
+        var turn = MigrationQueue.WaitTurnAsync(_stopping.Token);
+
         // The migration belongs to the application, not to the caller that happened to start it: do not let it inherit
         // that caller's execution context.
         if (ExecutionContext.IsFlowSuppressed())
-            return Task.Run(() => MigrateAsync(runner, lifetime));
+            return Task.Run(() => MigrateAsync(turn, runner, lifetime));
 
         using (ExecutionContext.SuppressFlow())
-            return Task.Run(() => MigrateAsync(runner, lifetime));
+            return Task.Run(() => MigrateAsync(turn, runner, lifetime));
     }
 
-    private async Task MigrateAsync(MigrationRunner<TContext> runner, IHostApplicationLifetime? lifetime)
+    private async Task MigrateAsync(Task turn, MigrationRunner<TContext> runner, IHostApplicationLifetime? lifetime)
     {
         // This flow is the migrator: its own connections must not wait for the gate it is opening.
         _bypass.Value = true;
 
         try
         {
-            await runner.RunAsync(Logger, _stopping.Token).ConfigureAwait(false);
+            // Wait for the migrations queued before this one, then run in this turn.
+            await turn.ConfigureAwait(false);
+            await MigrationQueue.RunTurnAsync(typeof(TContext), () => runner.RunAsync(Logger, _stopping.Token)).ConfigureAwait(false);
         }
         catch (Exception) when (!_stopping.IsCancellationRequested)
         {

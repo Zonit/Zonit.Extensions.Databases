@@ -333,11 +333,20 @@ builder.Services.AddTransient<IBlogRepository, BlogRepository>();
 
 | `MigrationMode` | Startup | Database use while migrating | Failure |
 |-----------------|---------|------------------------------|---------|
-| `Gated` (default since 1.1.4) | Does not wait. The migration starts when the host starts, or at the first database use if that comes first (for example seeding before `app.Run()`). | Waits for that context's migration only. Other contexts are usable as soon as their own migrations are done. | Every waiting and later use of the context throws `DatabaseMigrationException` (`Migration of {Context} failed.`, inner exception = the cause). The error is logged and the application is stopped. |
+| `Gated` (default since 1.1.4) | Does not wait. The migration starts when the host starts, or at the first database use if that comes first (for example seeding before `app.Run()`). | Waits for that context's migration only. Each context is usable as soon as its own migration has been applied. | Every waiting and later use of the context throws `DatabaseMigrationException` (`Migration of {Context} failed.`, inner exception = the cause). The error is logged and the application is stopped. |
 | `Blocking` | Waits. Migrations finish before any hosted service starts, so before the app serves requests (they run in `IHostedLifecycleService.StartingAsync`; registration order does not matter). | Not held. | Startup is aborted. |
 | `Background` (the default before 1.1.4) | Does not wait. | Not held: the app may use the old schema. | The host stops. |
 
-Migrations of the same context type never run concurrently within one process.
+Migrations run one at a time within the process, across all contexts and in every mode, in registration order:
+- `Gated` and `Blocking` contexts queue when the host starts.
+- `Background` contexts queue after them, when the host starts its services.
+- A database use before the host starts queues its context at that moment.
+
+Contexts often share one database, and migrating them at the same time races. On a database that does not exist yet, every context tries to create it (`Database '...' already exists`). That could happen in `Background` mode up to 1.1.3.
+
+In `Gated` mode each context opens as soon as its own migration has been applied, while the app is already serving. A `Blocking` context registered after `Gated` ones also waits for their migrations.
+
+A migration must not use another context. If it uses one whose migration is still queued behind it, it fails at once instead of waiting forever.
 
 Design-time tools (`dotnet ef`, the Package Manager Console) build the app without starting it. For them (`EF.IsDesignTime`) startup migrations are off and nothing waits, so `dotnet ef database update <migration>` and `dotnet ef migrations remove` act on the schema as it is.
 

@@ -93,8 +93,9 @@ public class MigrationHealthCheckTests
 
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services.AddHealthChecks();
-        AddContext<MigratingDbContext>(builder.Services, itemsDatabase, MigrationMode.Gated, hold);
+        // Migrations run one at a time in registration order: Others first, then Items (held).
         AddContext<OtherMigratingDbContext>(builder.Services, othersDatabase, MigrationMode.Gated);
+        AddContext<MigratingDbContext>(builder.Services, itemsDatabase, MigrationMode.Gated, hold);
         using var host = builder.Build();
 
         await host.StartAsync().WaitAsync(TestTimeout);

@@ -17,6 +17,10 @@ namespace Zonit.Extensions.Databases.SqlServer.Backgrounds;
 /// <see cref="BackgroundServiceExceptionBehavior.StopHost"/>, the host stops.
 /// </para>
 /// <para>
+/// The migration waits for its turn in the <see cref="MigrationQueue"/>. It takes its place there when the host starts
+/// it, so contexts migrate in registration order.
+/// </para>
+/// <para>
 /// Consumers locate this type by name (<c>Zonit.Extensions.Databases.SqlServer.Backgrounds.MigrationEvent`1</c>) to
 /// migrate before startup; keep the name. It is used only in <see cref="MigrationMode.Background"/>.
 /// </para>
@@ -30,6 +34,8 @@ internal sealed class MigrationEvent<TContext> : BackgroundService
 {
     private readonly IDbContextFactory<TContext> _contextFactory;
     private readonly ILogger<MigrationEvent<TContext>>? _logger;
+    private readonly CancellationTokenSource _stopping = new();
+    private Task? _turn;
 
     public MigrationEvent(
         IDbContextFactory<TContext> contextFactory,
@@ -39,8 +45,27 @@ internal sealed class MigrationEvent<TContext> : BackgroundService
         _logger = logger;
     }
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken)
-        => DatabaseMigrator<TContext>.MigrateAsync(_contextFactory, _logger, stoppingToken);
+    public override Task StartAsync(CancellationToken cancellationToken)
+    {
+        // Take the place in the migration queue now, while the host starts its services in registration order.
+        // BackgroundService may run ExecuteAsync on the thread pool (it does from .NET 10), which would leave the order
+        // to chance.
+        _turn = MigrationQueue.WaitTurnAsync(_stopping.Token);
+        return base.StartAsync(cancellationToken);
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var turn = _turn ?? MigrationQueue.WaitTurnAsync(_stopping.Token);
+
+        // Stopping the host cancels the wait for the turn too: a migration still queued then never runs.
+        using var stopping = stoppingToken.Register(static state => ((CancellationTokenSource)state!).Cancel(), _stopping);
+
+        await turn.ConfigureAwait(false);
+        await MigrationQueue.RunTurnAsync(
+            typeof(TContext),
+            () => DatabaseMigrator<TContext>.ApplyAsync(_contextFactory, _logger, stoppingToken)).ConfigureAwait(false);
+    }
 }
 
 /// <summary>
@@ -130,28 +155,40 @@ internal sealed class GatedMigrationEvent<TContext>(MigrationGate<TContext> gate
 }
 
 /// <summary>
-/// Applies pending migrations of <typeparamref name="TContext"/>, one run at a time per context type.
+/// Applies pending migrations of <typeparamref name="TContext"/>.
 /// </summary>
 /// <typeparam name="TContext">The DbContext type to migrate.</typeparam>
 /// <remarks>
-/// The gate is static, so it covers every hosted service and host in the process: two registrations for the same
-/// context (for example background and blocking), or hosts started side by side, never migrate it concurrently. The
-/// run that waited re-reads the pending migrations and has nothing left to do. A failed run is not remembered; the next
-/// one tries again.
+/// Migrations run one at a time in the process, across every context type and host, through the
+/// <see cref="MigrationQueue"/>. Contexts that share one database never migrate it concurrently, and neither do two
+/// registrations of the same context or hosts started side by side. A run that waited reads the pending migrations again
+/// and finds nothing left to do. A failed run is not remembered, so the next one tries again.
 /// </remarks>
 [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
 internal static class DatabaseMigrator<TContext>
     where TContext : DbContext
 {
-    private static readonly SemaphoreSlim Gate = new(1, 1);
+    /// <summary>
+    /// Queues the migration, waits for its turn and applies the pending migrations. Used by
+    /// <see cref="MigrationMode.Blocking"/>.
+    /// </summary>
+    public static Task MigrateAsync(
+        IDbContextFactory<TContext> contextFactory,
+        ILogger? logger,
+        CancellationToken cancellationToken)
+        => MigrationQueue.RunAsync(
+            typeof(TContext),
+            token => ApplyAsync(contextFactory, logger, token),
+            cancellationToken);
 
-    public static async Task MigrateAsync(
+    /// <summary>
+    /// Applies the pending migrations. The caller holds the <see cref="MigrationQueue"/> turn.
+    /// </summary>
+    public static async Task ApplyAsync(
         IDbContextFactory<TContext> contextFactory,
         ILogger? logger,
         CancellationToken cancellationToken)
     {
-        await Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-
         try
         {
             await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -176,10 +213,6 @@ internal static class DatabaseMigrator<TContext>
         {
             logger?.LogError(ex, "Failed to migrate database for {Context}", typeof(TContext).Name);
             throw;
-        }
-        finally
-        {
-            Gate.Release();
         }
     }
 }

@@ -22,6 +22,11 @@ public enum MigrationMode
     /// <see cref="MigrationGateExtensions.AddMigrationGate{TContext}"/>; without it the migration falls back to
     /// <see cref="Blocking"/>. Design-time tools (<c>dotnet ef</c>) neither wait nor trigger the migration: they manage
     /// the schema themselves.
+    /// <para>
+    /// In every mode, migrations run one at a time within the process, across all contexts, in registration order.
+    /// Contexts that share a database never migrate it concurrently. In this mode each context opens as soon as its own
+    /// migration has been applied.
+    /// </para>
     /// </remarks>
     Gated,
 
