@@ -202,15 +202,21 @@ public static class ModelBuilderExtensions
     }
 
     /// <summary>
-    /// Configures global value converters for all Zonit Value Objects.
-    /// Call this method in your DbContext's OnModelCreating or ConfigureConventions.
+    /// Sets the value converter and column facets on every Zonit Value Object property already in the model.
     /// </summary>
     /// <remarks>
-    /// On net10.0, <c>Percent</c> (<c>decimal(18,4)</c>; <c>Percent?</c> is a NULL column), <c>Slug</c>
-    /// (<c>varchar(120)</c>) and <c>UserAgent</c> (<c>varchar(512)</c>) are mapped by convention: explicit
-    /// configuration of such a property (a converter, a length, Unicode, a precision, a column type) wins, whether it is
-    /// written before or after this call. The other value objects are configured explicitly here, so this call replaces
-    /// what was configured for them before it.
+    /// <para>
+    /// Prefer <see cref="UseZonitValueObjectConventions"/> in <c>ConfigureConventions</c> (what
+    /// <c>DatabaseContextBase</c> does). This method is not needed with it, and it is not called by
+    /// <c>DatabaseContextBase</c>.
+    /// </para>
+    /// <para>
+    /// This method only sees properties the model already contains (value objects are structs that EF Core cannot map
+    /// without a converter, so they must have been configured explicitly), and it overwrites the converter, max length
+    /// and precision configured on them before the call. <c>Percent</c>, <c>Slug</c> and <c>UserAgent</c> are the
+    /// exception: they are mapped with the convention configuration source, so explicit configuration of such a property
+    /// (a converter, a length, Unicode, a precision, a column type) wins, whether it is written before or after this call.
+    /// </para>
     /// </remarks>
     /// <param name="modelBuilder">The ModelBuilder instance.</param>
     /// <returns>The ModelBuilder instance for chaining.</returns>

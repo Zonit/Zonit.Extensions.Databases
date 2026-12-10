@@ -27,9 +27,14 @@ public abstract class DatabaseContextBase(DbContextOptions options) : DbContext(
     protected virtual bool AutoIgnoreExtensionProperties => true;
 
     /// <summary>
-    /// Configures conventions for Zonit Value Objects.
+    /// Configures conventions for Zonit Value Objects: every property of a value object type (<c>Title</c>, <c>Price</c>,
+    /// <c>Culture</c>, ...) gets its value converter and column facets (max length, precision) by convention.
     /// Override this method to add additional conventions, but always call base.ConfigureConventions(configurationBuilder).
     /// </summary>
+    /// <remarks>
+    /// Convention-level configuration: an explicit per-property setting in <c>OnModelCreating</c>
+    /// (for example <c>Property(x => x.Title).HasMaxLength(100)</c>) takes precedence.
+    /// </remarks>
     /// <param name="configurationBuilder">The builder being used to configure conventions.</param>
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -40,9 +45,13 @@ public abstract class DatabaseContextBase(DbContextOptions options) : DbContext(
     }
 
     /// <summary>
-    /// Configures the model with Zonit Value Objects converters.
+    /// Ignores extension properties (see <see cref="AutoIgnoreExtensionProperties"/>).
     /// Override this method to add additional configuration, but always call base.OnModelCreating(modelBuilder).
     /// </summary>
+    /// <remarks>
+    /// Value object converters are configured by convention in <see cref="ConfigureConventions"/>, not here, so the
+    /// position of the <c>base.OnModelCreating</c> call does not affect them.
+    /// </remarks>
     /// <param name="modelBuilder">The builder being used to construct the model for this context.</param>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -50,9 +59,6 @@ public abstract class DatabaseContextBase(DbContextOptions options) : DbContext(
         // No [NotMapped] attributes needed on extension properties
         if (AutoIgnoreExtensionProperties)
             modelBuilder.IgnoreExtensionProperties();
-
-        // Automatically configure Zonit Value Objects
-        modelBuilder.UseZonitValueObjects();
 
         base.OnModelCreating(modelBuilder);
     }
@@ -88,9 +94,14 @@ public abstract class DatabaseContextBase<TContext> : DbContext where TContext :
     protected virtual bool AutoIgnoreExtensionProperties => true;
 
     /// <summary>
-    /// Configures conventions for Zonit Value Objects.
+    /// Configures conventions for Zonit Value Objects: every property of a value object type (<c>Title</c>, <c>Price</c>,
+    /// <c>Culture</c>, ...) gets its value converter and column facets (max length, precision) by convention.
     /// Override this method to add additional conventions, but always call base.ConfigureConventions(configurationBuilder).
     /// </summary>
+    /// <remarks>
+    /// Convention-level configuration: an explicit per-property setting in <c>OnModelCreating</c>
+    /// (for example <c>Property(x => x.Title).HasMaxLength(100)</c>) takes precedence.
+    /// </remarks>
     /// <param name="configurationBuilder">The builder being used to configure conventions.</param>
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -101,9 +112,13 @@ public abstract class DatabaseContextBase<TContext> : DbContext where TContext :
     }
 
     /// <summary>
-    /// Configures the model with Zonit Value Objects converters.
+    /// Ignores extension properties (see <see cref="AutoIgnoreExtensionProperties"/>).
     /// Override this method to add additional configuration, but always call base.OnModelCreating(modelBuilder).
     /// </summary>
+    /// <remarks>
+    /// Value object converters are configured by convention in <see cref="ConfigureConventions"/>, not here, so the
+    /// position of the <c>base.OnModelCreating</c> call does not affect them.
+    /// </remarks>
     /// <param name="modelBuilder">The builder being used to construct the model for this context.</param>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -111,9 +126,6 @@ public abstract class DatabaseContextBase<TContext> : DbContext where TContext :
         // No [NotMapped] attributes needed on extension properties
         if (AutoIgnoreExtensionProperties)
             modelBuilder.IgnoreExtensionProperties();
-
-        // Automatically configure Zonit Value Objects
-        modelBuilder.UseZonitValueObjects();
 
         base.OnModelCreating(modelBuilder);
     }
