@@ -57,8 +57,8 @@
   </ItemGroup>
   <!-- .NET 10.0 Dependencies -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
-    <!-- net10-only line (adds IpAddress and Country). A prerelease: packing warns NU5104 for this group. -->
-    <PackageVersion Include="Zonit.Extensions" Version="10.0.0-preview.28" />
+    <!-- net10-only line (adds IpAddress, Country, Percent, Slug and UserAgent). A prerelease: packing warns NU5104 for this group. -->
+    <PackageVersion Include="Zonit.Extensions" Version="10.0.0-preview.29" />
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.2" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.2" />
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="10.0.16" />
