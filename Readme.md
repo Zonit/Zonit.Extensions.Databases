@@ -315,13 +315,32 @@ public class Article
 ## :wrench: Service Registration
 
 ```csharp
-// Register DbContext factory
-builder.Services.AddDbSqlServer<DatabaseContext>(options => 
-    options.UseSqlServer(connectionString));
+// Register DbContext factory (connection from the "Database" configuration section),
+// RepositoryContext<DatabaseContext> and startup migrations
+builder.Services.AddDbSqlServer<DatabaseContext>();
 
 // Register repository - IServiceProvider is optional now!
 builder.Services.AddTransient<IBlogRepository, BlogRepository>();
 ```
+
+### Migrations
+
+`AddDbSqlServer` applies pending EF Core migrations on startup. Configure it with `MigrationOptions`:
+
+```csharp
+builder.Services.AddDbSqlServer<DatabaseContext>(options =>
+{
+    options.AutoMigrate = true;             // default: apply pending migrations on startup
+    options.UseBackgroundMigration = false; // default: true
+});
+```
+
+| `UseBackgroundMigration` | Behavior |
+|--------------------------|----------|
+| `true` (default) | Migrations run in a `BackgroundService`. Startup does not wait: other hosted services start and requests may be served while the schema is still being migrated. A failure stops the host. |
+| `false` | Migrations finish before any hosted service starts, and so before the app serves requests (they run in `IHostedLifecycleService.StartingAsync`, so registration order does not matter). A failure aborts startup. |
+
+Migrations of the same context type never run concurrently within one process.
 
 
 ## :information_source: For more examples

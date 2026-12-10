@@ -20,14 +20,30 @@ namespace Zonit.Extensions;
 public sealed class MigrationOptions
 {
     /// <summary>
-    /// Whether to run migrations on application startup. Default: true.
+    /// Whether to apply pending EF Core migrations on application startup. Default: true.
     /// </summary>
     public bool AutoMigrate { get; set; } = true;
 
     /// <summary>
-    /// Whether to use BackgroundService (non-blocking) for migrations. Default: true.
-    /// When false, migrations run synchronously during startup (blocks app start).
+    /// Whether startup migrations run in the background (<see langword="true"/>, the default) or block startup
+    /// (<see langword="false"/>). Only used when <see cref="AutoMigrate"/> is <see langword="true"/>.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <see langword="true"/>: migrations run in a <c>BackgroundService</c>. The host does not wait for them: other
+    /// hosted services start, and an ASP.NET Core app may serve requests, while the schema is still being migrated.
+    /// A failure is logged and, with the default <c>BackgroundServiceExceptionBehavior.StopHost</c>, stops the host.
+    /// </para>
+    /// <para>
+    /// <see langword="false"/>: migrations complete before the host starts any hosted service, and so before an
+    /// ASP.NET Core app serves requests. They run in <c>IHostedLifecycleService.StartingAsync</c>, which the host
+    /// awaits before calling <c>StartAsync</c> on any hosted service, so the registration order does not matter.
+    /// A failure aborts startup: <c>IHost.StartAsync</c> (and <c>app.Run()</c>) throws.
+    /// </para>
+    /// <para>
+    /// In both modes migrations of one context type never run concurrently within the process.
+    /// </para>
+    /// </remarks>
     public bool UseBackgroundMigration { get; set; } = true;
 }
 
@@ -72,7 +88,7 @@ public static class ServiceCollectionExtensions
 
         if (migrationOptions.AutoMigrate)
         {
-            services.AddDbMigrationSqlServer<TContext>();
+            services.AddDbMigrationSqlServer<TContext>(migrationOptions.UseBackgroundMigration);
         }
 
         services.AddScoped<Context<TContext>>();
@@ -124,16 +140,40 @@ public static class ServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Adds database migration as a BackgroundService.
-    /// Uses lazy context creation and caching to avoid redundant migration checks.
+    /// Adds a hosted service that applies pending migrations of <typeparamref name="TContext"/> in the background
+    /// (a BackgroundService; startup does not wait for it). Same as
+    /// <c>AddDbMigrationSqlServer&lt;TContext&gt;(useBackgroundMigration: true)</c>.
     /// </summary>
     /// <remarks>
     /// EF Core migrations are not supported with NativeAOT. Use migration bundles for AOT scenarios.
     /// </remarks>
     [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
     public static IServiceCollection AddDbMigrationSqlServer<TContext>(this IServiceCollection services) where TContext : DbContext
+        => services.AddDbMigrationSqlServer<TContext>(useBackgroundMigration: true);
+
+    /// <summary>
+    /// Adds a hosted service that applies pending migrations of <typeparamref name="TContext"/> on startup.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="useBackgroundMigration">
+    /// <see langword="true"/>: run in the background; startup does not wait. <see langword="false"/>: block startup
+    /// until the migrations are applied, before any hosted service starts; a failure aborts startup.
+    /// See <see cref="MigrationOptions.UseBackgroundMigration"/>.
+    /// </param>
+    /// <returns>The service collection for chaining.</returns>
+    /// <remarks>
+    /// EF Core migrations are not supported with NativeAOT. Use migration bundles for AOT scenarios.
+    /// </remarks>
+    [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
+    public static IServiceCollection AddDbMigrationSqlServer<TContext>(
+        this IServiceCollection services,
+        bool useBackgroundMigration) where TContext : DbContext
     {
-        services.AddHostedService<MigrationEvent<TContext>>();
+        if (useBackgroundMigration)
+            services.AddHostedService<MigrationEvent<TContext>>();
+        else
+            services.AddHostedService<BlockingMigrationEvent<TContext>>();
+
         return services;
     }
 

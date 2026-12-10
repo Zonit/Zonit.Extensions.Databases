@@ -6,12 +6,18 @@ using System.Diagnostics.CodeAnalysis;
 namespace Zonit.Extensions.Databases.SqlServer.Backgrounds;
 
 /// <summary>
-/// Hosted service that performs database migration on application startup.
-/// Optimized for fast startup with lazy context creation and parallel-safe execution.
+/// Hosted service that applies pending migrations in the background (<c>MigrationOptions.UseBackgroundMigration = true</c>).
 /// </summary>
 /// <typeparam name="TContext">The DbContext type to migrate.</typeparam>
 /// <remarks>
+/// <para>
+/// The host does not wait for it: other hosted services start, and an ASP.NET Core app may serve requests, while the
+/// migration is still running. If the migration fails the exception is logged and, with the default
+/// <see cref="BackgroundServiceExceptionBehavior.StopHost"/>, the host stops.
+/// </para>
+/// <para>
 /// EF Core migrations are not supported with NativeAOT. Use migration bundles for AOT scenarios.
+/// </para>
 /// </remarks>
 [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
 internal sealed class MigrationEvent<TContext> : BackgroundService
@@ -19,8 +25,6 @@ internal sealed class MigrationEvent<TContext> : BackgroundService
 {
     private readonly IDbContextFactory<TContext> _contextFactory;
     private readonly ILogger<MigrationEvent<TContext>>? _logger;
-    private static volatile bool _migrationCompleted;
-    private static readonly object _migrationLock = new();
 
     public MigrationEvent(
         IDbContextFactory<TContext> contextFactory,
@@ -30,112 +34,106 @@ internal sealed class MigrationEvent<TContext> : BackgroundService
         _logger = logger;
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        // Skip if already migrated (fast path for app restarts)
-        if (_migrationCompleted)
-            return;
-
-        try
-        {
-            // Use lock to prevent concurrent migrations of same context type
-            lock (_migrationLock)
-            {
-                if (_migrationCompleted)
-                    return;
-            }
-
-            await using var context = await _contextFactory.CreateDbContextAsync(stoppingToken);
-
-            var pending = await context.Database.GetPendingMigrationsAsync(stoppingToken);
-            var pendingList = pending.ToList();
-
-            if (pendingList.Count > 0)
-            {
-                _logger?.LogInformation(
-                    "Applying {Count} pending migrations for {Context}...",
-                    pendingList.Count,
-                    typeof(TContext).Name);
-
-                await context.Database.MigrateAsync(stoppingToken);
-
-                _logger?.LogInformation(
-                    "Successfully applied migrations for {Context}",
-                    typeof(TContext).Name);
-            }
-
-            _migrationCompleted = true;
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogError(ex, "Failed to migrate database for {Context}", typeof(TContext).Name);
-            throw;
-        }
-    }
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+        => DatabaseMigrator<TContext>.MigrateAsync(_contextFactory, _logger, stoppingToken);
 }
 
 /// <summary>
-/// Coordinator service that runs all database migrations in parallel.
-/// Register this once instead of individual MigrationEvent services for faster startup.
+/// Hosted service that applies pending migrations before the host starts any hosted service
+/// (<c>MigrationOptions.UseBackgroundMigration = false</c>).
 /// </summary>
+/// <typeparam name="TContext">The DbContext type to migrate.</typeparam>
 /// <remarks>
+/// <para>
+/// Migrations run in <see cref="IHostedLifecycleService.StartingAsync"/>. The host completes <c>StartingAsync</c> of
+/// every lifecycle service before it calls <see cref="IHostedService.StartAsync"/> on any hosted service, whatever the
+/// registration order. The ASP.NET Core server starts in its <c>StartAsync</c>, so no request is served before the
+/// migrations are applied. If the migration fails, host startup is aborted with that exception.
+/// </para>
+/// <para>
 /// EF Core migrations are not supported with NativeAOT. Use migration bundles for AOT scenarios.
+/// </para>
 /// </remarks>
 [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
-internal sealed class ParallelMigrationCoordinator : BackgroundService
+internal sealed class BlockingMigrationEvent<TContext> : IHostedLifecycleService
+    where TContext : DbContext
 {
-    private readonly IServiceProvider _serviceProvider;
-    private readonly ILogger<ParallelMigrationCoordinator>? _logger;
-    private readonly List<Func<CancellationToken, Task>> _migrationTasks = [];
+    private readonly IDbContextFactory<TContext> _contextFactory;
+    private readonly ILogger<BlockingMigrationEvent<TContext>>? _logger;
 
-    public ParallelMigrationCoordinator(
-        IServiceProvider serviceProvider,
-        ILogger<ParallelMigrationCoordinator>? logger = null)
+    public BlockingMigrationEvent(
+        IDbContextFactory<TContext> contextFactory,
+        ILogger<BlockingMigrationEvent<TContext>>? logger = null)
     {
-        _serviceProvider = serviceProvider;
+        _contextFactory = contextFactory;
         _logger = logger;
     }
 
-    /// <summary>
-    /// Registers a migration task for a specific context type.
-    /// </summary>
-    internal void RegisterMigration<TContext>() where TContext : DbContext
+    public Task StartingAsync(CancellationToken cancellationToken)
+        => DatabaseMigrator<TContext>.MigrateAsync(_contextFactory, _logger, cancellationToken);
+
+    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StoppingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
+/// <summary>
+/// Applies pending migrations of <typeparamref name="TContext"/>, one run at a time per context type.
+/// </summary>
+/// <typeparam name="TContext">The DbContext type to migrate.</typeparam>
+/// <remarks>
+/// The gate is static, so it covers every hosted service and host in the process: two registrations for the same
+/// context (for example background and blocking), or hosts started side by side, never migrate it concurrently. The
+/// run that waited re-reads the pending migrations and has nothing left to do. A failed run is not remembered; the next
+/// one tries again.
+/// </remarks>
+[RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
+internal static class DatabaseMigrator<TContext>
+    where TContext : DbContext
+{
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+
+    public static async Task MigrateAsync(
+        IDbContextFactory<TContext> contextFactory,
+        ILogger? logger,
+        CancellationToken cancellationToken)
     {
-        _migrationTasks.Add(async (ct) =>
-        {
-            var factory = _serviceProvider.GetService(typeof(IDbContextFactory<TContext>)) as IDbContextFactory<TContext>;
-            if (factory is null)
-                return;
-
-            await using var context = await factory.CreateDbContextAsync(ct);
-            var pending = await context.Database.GetPendingMigrationsAsync(ct);
-
-            if (pending.Any())
-            {
-                _logger?.LogInformation("Migrating {Context}...", typeof(TContext).Name);
-                await context.Database.MigrateAsync(ct);
-            }
-        });
-    }
-
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        if (_migrationTasks.Count == 0)
-            return;
-
-        _logger?.LogInformation("Starting parallel migration of {Count} contexts...", _migrationTasks.Count);
+        await Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
 
         try
         {
-            // Run all migrations in parallel
-            await Task.WhenAll(_migrationTasks.Select(t => t(stoppingToken)));
+            await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
-            _logger?.LogInformation("All database migrations completed successfully.");
+            var pending = (await context.Database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false)).ToList();
+
+            if (pending.Count == 0)
+                return;
+
+            logger?.LogInformation(
+                "Applying {Count} pending migrations for {Context}...",
+                pending.Count,
+                typeof(TContext).Name);
+
+            await context.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
+
+            logger?.LogInformation(
+                "Successfully applied migrations for {Context}",
+                typeof(TContext).Name);
         }
         catch (Exception ex)
         {
-            _logger?.LogError(ex, "One or more database migrations failed.");
+            logger?.LogError(ex, "Failed to migrate database for {Context}", typeof(TContext).Name);
             throw;
+        }
+        finally
+        {
+            Gate.Release();
         }
     }
 }
