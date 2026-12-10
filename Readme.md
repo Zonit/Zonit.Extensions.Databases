@@ -384,6 +384,10 @@ services.AddDbMigrationSqlServer<MyContext>(); // or AddDbMigrationSqlServer<MyC
 
 Without the gate, `Gated` falls back to `Blocking` and logs a warning. Once a context's migrations are applied, the gate costs one completed-check per connection open.
 
+#### Health check
+
+If the host uses ASP.NET Core health checks (`builder.Services.AddHealthChecks()`), a check named `database-migrations` (tags `database`, `migrations`, `ready`) is added. It is Unhealthy while a `Gated` migration is in progress or has failed (with the cause as its exception), and Healthy once every context's migrations are applied. Its data lists each context's state. Contexts in `Blocking` or `Background` mode count as done. Hosts without `AddHealthChecks()` get nothing. The check has no `live` tag, so a liveness probe does not restart the app during a long migration. Map it to a readiness endpoint, for example `app.MapHealthChecks("/health/ready", new() { Predicate = c => c.Tags.Contains("ready") })`.
+
 #### Upgrading from 1.1.3
 
 - The default changed from background migration to `Gated`. To keep the old behaviour, set `Mode = MigrationMode.Background`, per context or globally.

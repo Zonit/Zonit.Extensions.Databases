@@ -67,7 +67,7 @@ internal sealed class MigrationRunner<TContext>(IDbContextFactory<TContext> cont
 /// <see cref="MigrationPlan.None"/>: the tools manage the schema themselves.
 /// </para>
 /// </remarks>
-internal sealed class MigrationGate<TContext> : IDisposable
+internal sealed class MigrationGate<TContext> : IMigrationGate, IDisposable
     where TContext : DbContext
 {
     private readonly IServiceProvider _services;
@@ -95,6 +95,30 @@ internal sealed class MigrationGate<TContext> : IDisposable
     /// Whether database uses may proceed without waiting. The interceptor's fast path.
     /// </summary>
     public bool IsOpen => _gate is { IsCompletedSuccessfully: true };
+
+    public Type ContextType => typeof(TContext);
+
+    /// <summary>
+    /// The state for the health check. Resolves the plan if needed, without starting the migration.
+    /// </summary>
+    public MigrationGateState GetState(out Exception? failure)
+    {
+        failure = null;
+
+        var gate = _gate;
+        if (gate is null)
+            return Resolve() == MigrationPlan.Gated ? MigrationGateState.Closed : MigrationGateState.Open;
+
+        if (gate.IsCompletedSuccessfully)
+            return MigrationGateState.Open;
+
+        if (!gate.IsCompleted)
+            return MigrationGateState.Closed;
+
+        failure = gate.Exception?.GetBaseException()
+            ?? new OperationCanceledException($"The migration of {typeof(TContext).Name} was cancelled.");
+        return MigrationGateState.Faulted;
+    }
 
     /// <summary>
     /// Resolves the plan without starting the migration.

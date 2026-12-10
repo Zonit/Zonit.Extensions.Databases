@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics.CodeAnalysis;
@@ -208,6 +209,11 @@ public static class ServiceCollectionExtensions
     /// the migration blocks startup instead.
     /// </para>
     /// <para>
+    /// If the host uses health checks (<c>AddHealthChecks()</c>), a check named <c>database-migrations</c> (tags
+    /// <c>database</c>, <c>migrations</c>, <c>ready</c>) is Unhealthy while a gated migration is in progress or has
+    /// failed, and Healthy otherwise. Nothing is added to hosts without health checks.
+    /// </para>
+    /// <para>
     /// The context must be registered with an <see cref="IDbContextFactory{TContext}"/>. EF Core migrations are not
     /// supported with NativeAOT. Use migration bundles for AOT scenarios.
     /// </para>
@@ -283,6 +289,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(new MigrationRegistration<TContext>(DatabaseMigrator<TContext>.MigrateAsync));
         services.TryAddSingleton<MigrationRunner<TContext>>();
 
+        // Health check "database-migrations": inert unless the host calls AddHealthChecks().
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<HealthCheckServiceOptions>, MigrationHealthCheckSetup>());
+
         // The hosted service is chosen when the host resolves it, once every setting is known.
         services.AddSingleton<IHostedService>(serviceProvider => CreateMigrationService<TContext>(serviceProvider));
 
@@ -313,6 +322,8 @@ public static class ServiceCollectionExtensions
     {
         services.TryAddSingleton(serviceProvider => new MigrationGate<TContext>(serviceProvider));
         services.TryAddSingleton(serviceProvider => new MigrationGateInterceptor<TContext>(serviceProvider.GetRequiredService<MigrationGate<TContext>>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IMigrationGate, MigrationGate<TContext>>(
+            serviceProvider => serviceProvider.GetRequiredService<MigrationGate<TContext>>()));
     }
 
     /// <summary>
