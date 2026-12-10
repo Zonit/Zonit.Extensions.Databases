@@ -365,6 +365,29 @@ builder.Services.AddDbSqlServer<DatabaseContext>();
 builder.Services.AddTransient<IBlogRepository, BlogRepository>();
 ```
 
+The connection settings are read from the `Database` section when they are first used, so registration does not
+depend on the order of your `builder.Services` calls. A missing `Database` section throws `DatabaseException`
+(`Database configuration section not found.`) when the host starts, or at the first database use if that comes first.
+Up to 1.1.4 `AddDbSqlServer` threw it during registration, after building a second service provider.
+
+### Logging
+
+The library leaves logging configuration to the application. Up to 1.1.4 the Release build of `AddDbSqlServer` (the
+NuGet package) silently raised the minimum level of `Microsoft.EntityFrameworkCore.Database.Command` to `Warning`, so
+EF Core's SQL command logs were hidden whatever the application configured. From 1.1.5 the application's settings
+apply, and EF Core logs each executed command at `Information`. To keep the old quiet logs, set the level in
+configuration:
+
+```json
+{
+  "Logging": {
+    "LogLevel": {
+      "Microsoft.EntityFrameworkCore.Database.Command": "Warning"
+    }
+  }
+}
+```
+
 ### Migrations
 
 `AddDbSqlServer` applies pending EF Core migrations on startup. The default mode is `Gated`: the app starts at once, and every database use of a context waits until that context's migrations have been applied, so the app never runs against an old schema.

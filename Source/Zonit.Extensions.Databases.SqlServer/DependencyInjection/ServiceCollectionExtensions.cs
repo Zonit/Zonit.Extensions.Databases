@@ -5,7 +5,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using System.Diagnostics.CodeAnalysis;
 using Zonit.Extensions.Databases.SqlServer.Backgrounds;
 using Zonit.Extensions.Databases.SqlServer.Migrations;
@@ -101,13 +100,6 @@ public static class ServiceCollectionExtensions
         var migrationOptions = new MigrationOptions();
         configureMigration(migrationOptions);
 
-#if !DEBUG
-        services.AddLogging(builder =>
-        {
-            builder.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Warning);
-        });
-#endif
-
         services.AddDbOptionsSqlServer();
         services.AddDbContextSqlServer<TContext>();
 
@@ -124,30 +116,42 @@ public static class ServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Inicjalize Database, config etc.
-    /// Only register Program.cs
+    /// Binds <see cref="DatabaseOptions"/> to the <c>Database</c> section of the application's configuration.
+    /// <c>AddDbSqlServer</c> calls it; call it yourself only when you register the contexts another way.
     /// </summary>
-    /// <param name="services"></param>
-    /// <returns></returns>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The service collection for chaining.</returns>
     /// <remarks>
-    /// Uses configuration binding which requires dynamic code generation for AOT.
-    /// Consider using manual configuration for full AOT compatibility.
+    /// <para>
+    /// The section is read from the <see cref="IConfiguration"/> service when the options are first used, so no
+    /// service provider is built during registration and the configuration may be registered before or after this call.
+    /// </para>
+    /// <para>
+    /// When the section, or the configuration service, is missing, <see cref="DatabaseException"/>
+    /// ("Database configuration section not found.") is thrown when the host starts, before any hosted service, or at the
+    /// first database use if that comes first (for example seeding before <c>app.Run()</c>). Up to 1.1.4 this method
+    /// threw it itself, after building a second service provider to read the configuration.
+    /// </para>
+    /// <para>
+    /// Uses configuration binding, which requires dynamic code generation for AOT. Consider using manual configuration
+    /// for full AOT compatibility.
+    /// </para>
     /// </remarks>
     [RequiresUnreferencedCode("Configuration binding uses reflection.")]
     [RequiresDynamicCode("Configuration binding requires dynamic code generation.")]
     public static IServiceCollection AddDbOptionsSqlServer(this IServiceCollection services)
     {
-        var serviceProvider = services.BuildServiceProvider();
-        var configuration = serviceProvider.GetService<IConfiguration>();
-
-        var databaseSection = configuration?.GetSection("Database");
-        if (databaseSection is null || databaseSection.Exists() is false)
-            throw new DatabaseException("Database configuration section not found.");
-
         services.AddOptions<DatabaseOptions>()
-            .Configure<IConfiguration>(
-                (options, configuration) =>
-                    configuration.GetSection("Database").Bind(options));
+            .Configure<IServiceProvider>(static (options, serviceProvider) =>
+            {
+                var databaseSection = serviceProvider.GetService<IConfiguration>()?.GetSection("Database");
+                if (databaseSection is null || databaseSection.Exists() is false)
+                    throw new DatabaseException("Database configuration section not found.");
+
+                databaseSection.Bind(options);
+            })
+            // Resolves the options when the host starts, so a missing section stops startup as before.
+            .ValidateOnStart();
 
         return services;
     }
