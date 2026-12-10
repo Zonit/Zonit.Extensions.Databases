@@ -26,7 +26,10 @@ public interface ISoftDeleteProvider<TEntity> where TEntity : class
     /// </summary>
     /// <param name="entity">The entity to soft-delete.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns><see langword="true"/> if a row was written.</returns>
+    /// <returns>
+    /// <see langword="true"/> if a row was written; <see langword="false"/> if the entity's DeletedAt is set, or its row
+    /// is already soft-deleted or does not exist (the row keeps its first DeletedAt).
+    /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="entity"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException"><typeparamref name="TEntity"/> does not implement <see cref="ISoftDeletable"/>.</exception>
     Task<bool> SoftDeleteAsync(TEntity entity, CancellationToken cancellationToken);

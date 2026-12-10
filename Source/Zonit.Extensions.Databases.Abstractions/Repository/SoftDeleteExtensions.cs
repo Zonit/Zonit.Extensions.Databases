@@ -28,7 +28,10 @@ public static class SoftDeleteExtensions
     /// <param name="repository">The repository.</param>
     /// <param name="entity">The entity to soft-delete.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>True if the entity was marked deleted.</returns>
+    /// <returns>
+    /// True if the entity was marked deleted; false if its DeletedAt is already set, its row is already soft-deleted or
+    /// does not exist. A row keeps its first DeletedAt.
+    /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="repository"/> or <paramref name="entity"/> is <see langword="null"/>.</exception>
     /// <exception cref="NotSupportedException">The repository does not implement <see cref="ISoftDeleteProvider{TEntity}"/>.</exception>
     public static Task<bool> SoftDeleteAsync<TEntity>(

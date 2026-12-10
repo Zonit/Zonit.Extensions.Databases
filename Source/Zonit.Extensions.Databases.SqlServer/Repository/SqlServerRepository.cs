@@ -298,14 +298,27 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>, ISoftD
     /// <inheritdoc />
     /// <remarks>
     /// Writes only what deleting changes (DeletedAt and what <see cref="ISoftDeletable.OnSoftDelete"/> changes in the
-    /// entity or its owned types), not every column with the values the entity was read with.
+    /// entity or its owned types), not every column with the values the entity was read with. An entity whose
+    /// DeletedAt is set, or whose row is already soft-deleted (the object was read before), returns
+    /// <see langword="false"/> and the row keeps its first DeletedAt, as the id overloads do; so does an entity whose
+    /// row does not exist.
     /// </remarks>
     async Task<bool> ISoftDeleteProvider<TEntity>.SoftDeleteAsync(TEntity entity, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entity);
         EnsureSoftDeletable();
 
+        // Stored rows are an archive: a second soft delete must not move the first DeletedAt.
+        if (((ISoftDeletable)entity).DeletedAt.HasValue)
+            return false;
+
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        // The object may be older than the row: check what is stored, without tracking it.
+        var stored = await FindIncludingSoftDeletedAsync(context, KeyValuesOf(context, entity), cancellationToken, tracking: false)
+            .ConfigureAwait(false);
+        if (stored is not ISoftDeletable storedRow || storedRow.DeletedAt.HasValue)
+            return false; // Not found, or already deleted
 
         // Tracked as it was given, so the update writes only what deleting changes (DeletedAt and the changes of
         // OnSoftDelete), not every column with the values it had when it was read.
@@ -434,8 +447,20 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>, ISoftD
         });
     }
 
+    /// <summary>The primary key values of <paramref name="entity"/>, in key order.</summary>
+    private static object?[] KeyValuesOf(DbContext context, TEntity entity)
+    {
+        var key = context.Model.FindEntityType(typeof(TEntity))?.FindPrimaryKey()
+            ?? throw new InvalidOperationException($"Cannot determine primary key for entity {typeof(TEntity).Name}");
+
+        // An untracked entry: reads the key (shadow properties included) without attaching the entity.
+        var entry = context.Entry(entity);
+        return [.. key.Properties.Select(p => entry.Property(p.Name).CurrentValue)];
+    }
+
     /// <summary>
-    /// Loads (tracked) the entity with the given primary key values, including a soft-deleted one: only the
+    /// Loads the entity with the given primary key values (tracked unless <paramref name="tracking"/> is
+    /// <see langword="false"/>), including a soft-deleted one: only the
     /// <see cref="SoftDeleteQueryFilter.Name"/> query filter is ignored, other filters still apply.
     /// </summary>
     /// <remarks>
@@ -448,7 +473,8 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>, ISoftD
     private static Task<TEntity?> FindIncludingSoftDeletedAsync(
         DbContext context,
         object?[] keyValues,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool tracking = true)
     {
         var key = context.Model.FindEntityType(typeof(TEntity))?.FindPrimaryKey()
             ?? throw new InvalidOperationException($"Cannot determine primary key for entity {typeof(TEntity).Name}");
@@ -485,10 +511,9 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>, ISoftD
             body = body is null ? equal : Expression.AndAlso(body, equal);
         }
 
-        // Tracked even when the context defaults to no tracking: the callers change the row and save it.
-        return context.Set<TEntity>()
-            .IgnoreQueryFilters([SoftDeleteQueryFilter.Name])
-            .AsTracking()
+        // Tracked even when the context defaults to no tracking: most callers change the row and save it.
+        var rows = context.Set<TEntity>().IgnoreQueryFilters([SoftDeleteQueryFilter.Name]);
+        return (tracking ? rows.AsTracking() : rows.AsNoTracking())
             .FirstOrDefaultAsync(Expression.Lambda<Func<TEntity, bool>>(body!, entity), cancellationToken);
     }
 

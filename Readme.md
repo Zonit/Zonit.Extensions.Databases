@@ -902,6 +902,10 @@ Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10
   [Soft-Deleted Rows Are Hidden](#soft-deleted-rows-are-hidden)): reads and `GetByIdAsync` no longer return them, and
   `SoftDeleteAsync(id)` returns `false` for a row that is already soft-deleted (`DeleteAsync(id)` removes it). Use
   `WithDeleted()` where you need them, or `EnableSoftDeleteFilter => false` to keep the old behavior.
+- **A second soft delete keeps the first `DeletedAt`.** `SoftDeleteAsync(entity)` returns `false` and writes nothing
+  when the object's `DeletedAt` is set or its row is already soft-deleted (the object was read earlier), as the id
+  overloads do; in 1.1.x a soft delete of such an object stamped a new `DeletedAt`. It also returns `false` for an
+  object whose row does not exist, where 1.1.x threw `DbUpdateConcurrencyException`.
 - `RestoreAsync` throws `InvalidOperationException` for an entity that does not implement `ISoftDeletable` before it
   queries, and no longer ignores your other query filters.
 - **`.Extension(...)` fails loudly and loads a page at once** (see *Extension Properties*).

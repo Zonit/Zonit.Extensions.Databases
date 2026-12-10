@@ -356,6 +356,64 @@ public sealed class SoftDeleteFilterTests : IDisposable
     }
 
     [Fact]
+    public async Task SoftDeleteAsync_EntityAlreadySoftDeleted_ReturnsFalseAndKeepsDeletedAt()
+    {
+        var factory = CreateFactory<SoftDeleteContext>();
+        var (_, deleted, _) = await SeedNotesAsync(factory);
+        var repository = Repository<Note, SoftDeleteContext>(factory);
+        var first = deleted.DeletedAt;
+
+        Assert.False(await repository.SoftDeleteAsync(deleted));
+
+        Assert.Equal(first, deleted.DeletedAt);
+        var row = Assert.Single(await AllRowsAsync<Note>(factory), n => n.Id == deleted.Id);
+        Assert.Equal(first, row.DeletedAt);
+    }
+
+    [Fact]
+    public async Task SoftDeleteAsync_StaleEntityOfASoftDeletedRow_ReturnsFalseAndKeepsDeletedAt()
+    {
+        var factory = CreateFactory<SoftDeleteContext>();
+        var (_, deleted, _) = await SeedNotesAsync(factory);
+        var repository = Repository<Note, SoftDeleteContext>(factory);
+
+        // Read before the row was soft-deleted.
+        var stale = new Note { Id = deleted.Id, Text = deleted.Text, FolderId = deleted.FolderId, DeletedAt = null };
+
+        Assert.False(await repository.SoftDeleteAsync(stale));
+
+        Assert.Null(stale.DeletedAt);
+        var row = Assert.Single(await AllRowsAsync<Note>(factory), n => n.Id == deleted.Id);
+        Assert.Equal(deleted.DeletedAt, row.DeletedAt);
+    }
+
+    [Fact]
+    public async Task SoftDeleteAsync_EntityOfAMissingRow_ReturnsFalse()
+    {
+        var factory = CreateFactory<SoftDeleteContext>();
+        await SeedNotesAsync(factory);
+        var repository = Repository<Note, SoftDeleteContext>(factory);
+
+        Assert.False(await repository.SoftDeleteAsync(new Note { Text = "never saved" }));
+
+        Assert.Equal(2, (await AllRowsAsync<Note>(factory)).Count);
+    }
+
+    [Fact]
+    public async Task SoftDeleteAsync_Entity_MarksALiveRow()
+    {
+        var factory = CreateFactory<SoftDeleteContext>();
+        var (alive, _, _) = await SeedNotesAsync(factory);
+        var repository = Repository<Note, SoftDeleteContext>(factory);
+
+        Assert.True(await repository.SoftDeleteAsync(alive));
+
+        Assert.NotNull(alive.DeletedAt);
+        var row = Assert.Single(await AllRowsAsync<Note>(factory), n => n.Id == alive.Id);
+        Assert.Equal(alive.DeletedAt, row.DeletedAt);
+    }
+
+    [Fact]
     public async Task UpsertAsync_OverwritesASoftDeletedRow()
     {
         var factory = CreateFactory<SoftDeleteContext>();
