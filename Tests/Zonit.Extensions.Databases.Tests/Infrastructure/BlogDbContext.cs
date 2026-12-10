@@ -50,6 +50,16 @@ public static class BlogDatabase
         var factory = CreateEmpty();
 
         using var db = factory.CreateDbContext();
+        Seed(db);
+
+        return factory;
+    }
+
+    /// <summary>
+    /// Adds the data described on <see cref="CreateSeeded"/> to <paramref name="db"/>.
+    /// </summary>
+    public static void Seed(BlogDbContext db)
+    {
         var owner = new Author { Name = "owner", Profile = new AuthorProfile { Bio = "bio" } };
         var blog = new Blog { Name = "blog", Owner = owner };
         var published = new Post { Title = "published", IsPublished = true, Blog = blog };
@@ -59,7 +69,5 @@ public static class BlogDatabase
         published.Comments.Add(new Comment { Text = "first" });
         db.AddRange(owner, blog, published, draft);
         db.SaveChanges();
-
-        return factory;
     }
 }

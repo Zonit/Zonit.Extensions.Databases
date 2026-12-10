@@ -127,6 +127,11 @@ public sealed record QueryState<TEntity> where TEntity : class
     public int? Take { get; init; }
 
     /// <summary>
+    /// How collections loaded by the query are executed.
+    /// </summary>
+    public QuerySplitting Splitting { get; init; }
+
+    /// <summary>
     /// Creates a new state with updated filter.
     /// </summary>
     public QueryState<TEntity> WithFilter(Expression<Func<TEntity, bool>> predicate)
@@ -204,6 +209,14 @@ public sealed record QueryState<TEntity> where TEntity : class
     public QueryState<TEntity> WithTake(int count)
     {
         return this with { Take = count };
+    }
+
+    /// <summary>
+    /// Creates a new state with the given query splitting.
+    /// </summary>
+    public QueryState<TEntity> WithSplitting(QuerySplitting splitting)
+    {
+        return this with { Splitting = splitting };
     }
 
     /// <summary>

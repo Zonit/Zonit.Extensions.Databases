@@ -82,4 +82,29 @@ public interface IFilterableQuery<TEntity> : IOrderableQuery<TEntity>
     /// <param name="selector">Expression to select columns.</param>
     /// <returns>Filterable query for further chaining.</returns>
     IFilterableQuery<TEntity> Select(Expression<Func<TEntity, TEntity>> selector);
+
+    // === QUERY SPLITTING ===
+
+    /// <summary>
+    /// Loads the included collections in the same SQL statement as the root entities (JOINs).
+    /// </summary>
+    /// <remarks>
+    /// Use it when the result must be one consistent snapshot, or for a query that keeps failing with
+    /// <c>DbQueryConcurrencyException</c> because the included rows change often. Avoid it with several collection
+    /// includes: the rows multiply (cartesian explosion). See <see cref="QuerySplitting"/>.
+    /// </remarks>
+    /// <returns>Filterable query for further chaining.</returns>
+    IFilterableQuery<TEntity> AsSingleQuery();
+
+    /// <summary>
+    /// Loads each included collection with its own SQL statement.
+    /// </summary>
+    /// <remarks>
+    /// SQL Server already splits a query that loads a collection unless the context configures
+    /// <c>UseQuerySplittingBehavior</c>; this forces it even then. If the data changes between the statements so
+    /// that the rows can no longer be matched, the read is retried once and then <c>DbQueryConcurrencyException</c>
+    /// is thrown. See <see cref="QuerySplitting"/>.
+    /// </remarks>
+    /// <returns>Filterable query for further chaining.</returns>
+    IFilterableQuery<TEntity> AsSplitQuery();
 }

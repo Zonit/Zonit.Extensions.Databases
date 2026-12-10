@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -13,8 +15,22 @@ namespace Zonit.Extensions.Databases.SqlServer;
 /// </summary>
 /// <typeparam name="TEntity">The entity type being queried.</typeparam>
 /// <remarks>
+/// <para>
 /// This class uses Entity Framework Core and expression tree compilation which requires dynamic code generation.
 /// Native AOT compilation may not work correctly with all features.
+/// </para>
+/// <para>
+/// Query splitting (see <see cref="QuerySplitting"/>): <see cref="IFilterableQuery{TEntity}.AsSingleQuery"/> and
+/// <see cref="IFilterableQuery{TEntity}.AsSplitQuery"/> win. Otherwise the context's <c>UseQuerySplittingBehavior</c>
+/// applies when one is configured, and when none is, a query that loads a collection (a collection include at any
+/// depth, or a collection in a projection) runs as a split query.
+/// </para>
+/// <para>
+/// A split query reads with several statements; if the data changes between them so that EF Core cannot match the
+/// rows, it throws <see cref="DbQueryConcurrencyException"/>. The read methods then run the query once more on a new
+/// context (they do not track or write anything, so this has no side effect; it is what the EF Core documentation
+/// recommends) and let a second failure propagate.
+/// </para>
 /// </remarks>
 [RequiresUnreferencedCode("EF Core and expression trees require unreferenced code.")]
 [RequiresDynamicCode("EF Core and expression trees require dynamic code generation.")]
@@ -36,6 +52,11 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         .GetMethod(
             nameof(SqlServerDbFunctionsExtensions.Contains),
             [typeof(DbFunctions), typeof(string), typeof(string)])!;
+
+    /// <summary>
+    /// How many times a read runs when a split query fails with <see cref="DbQueryConcurrencyException"/>.
+    /// </summary>
+    private const int MaxReadAttempts = 2;
 
     private readonly IDbContextFactory<DbContext> _contextFactory;
 
@@ -90,26 +111,48 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     /// Creates a context, runs <paramref name="execute"/> on the query built from the state and disposes the context.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// <paramref name="execute"/> must materialize the result (ToListAsync, FirstOrDefaultAsync, CountAsync, ...):
     /// the context is disposed as soon as it completes. Work that does not need the context, such as applying
     /// extensions, runs afterwards.
+    /// </para>
+    /// <para>
+    /// Only for reads: on <see cref="DbQueryConcurrencyException"/> the whole query runs again on a new context.
+    /// </para>
     /// </remarks>
+    /// <param name="execute">Materializes the result.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="projection">A projection <paramref name="execute"/> applies on top of the built query, so the
+    /// splitting decision can take the collections it loads into account.</param>
     private async Task<TResult> ExecuteAsync<TResult>(
         Func<IQueryable<TEntity>, CancellationToken, Task<TResult>> execute,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        LambdaExpression? projection = null)
     {
-        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        for (var attempt = 1; ; attempt++)
+        {
+            await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
-        return await execute(BuildQuery(context), cancellationToken).ConfigureAwait(false);
+            try
+            {
+                return await execute(BuildQuery(context, projection), cancellationToken).ConfigureAwait(false);
+            }
+            catch (DbQueryConcurrencyException) when (attempt < MaxReadAttempts)
+            {
+                // The rows changed between the statements of a split query. Nothing was tracked or written, so the
+                // query is simply run again on a new context.
+            }
+        }
     }
 
     /// <summary>
     /// Builds the query on the given context. The caller owns the context.
     /// </summary>
-    private IQueryable<TEntity> BuildQuery(DbContext context)
+    /// <param name="context">The context to query.</param>
+    /// <param name="projection">See <see cref="ExecuteAsync{TResult}"/>.</param>
+    private IQueryable<TEntity> BuildQuery(DbContext context, LambdaExpression? projection = null)
     {
-        IQueryable<TEntity> query = context.Set<TEntity>()
-            .AsSplitQuery()
+        IQueryable<TEntity> query = ApplySplitting(context.Set<TEntity>(), context, projection)
             .AsNoTracking();
 
         // Apply filters
@@ -165,6 +208,112 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         }
 
         return query;
+    }
+
+    /// <summary>
+    /// Applies the query splitting policy described on the class.
+    /// </summary>
+    private IQueryable<TEntity> ApplySplitting(IQueryable<TEntity> query, DbContext context, LambdaExpression? projection)
+    {
+        switch (State.Splitting)
+        {
+            case QuerySplitting.SingleQuery:
+                return query.AsSingleQuery();
+            case QuerySplitting.SplitQuery:
+                return query.AsSplitQuery();
+        }
+
+        // The context's own UseQuerySplittingBehavior applies (a per-query AsSplitQuery would override it).
+        if (HasConfiguredSplittingBehavior(context))
+            return query;
+
+        return LoadsCollection(projection) ? query.AsSplitQuery() : query;
+    }
+
+    /// <summary>
+    /// Whether the context options set <c>UseQuerySplittingBehavior</c>.
+    /// </summary>
+    private static bool HasConfiguredSplittingBehavior(DbContext context)
+    {
+        foreach (var extension in context.GetService<IDbContextOptions>().Extensions)
+        {
+            if (extension is RelationalOptionsExtension relational)
+                return relational.QuerySplittingBehavior is not null;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether the query loads a related collection: an include tree containing a collection navigation, or a
+    /// projection that reads one.
+    /// </summary>
+    /// <remarks>
+    /// Errs on the side of <see langword="true"/> (for example <c>x.Posts.Count()</c> in a projection): EF Core runs a
+    /// query that materializes no collection as one statement even when it is marked as split.
+    /// </remarks>
+    private bool LoadsCollection(LambdaExpression? projection)
+    {
+        foreach (var include in State.Includes)
+        {
+            if (IncludesCollection(include))
+                return true;
+        }
+
+        return CollectionAccessFinder.Contains(State.Select) || CollectionAccessFinder.Contains(projection);
+    }
+
+    private static bool IncludesCollection(IncludeInfo include)
+    {
+        if (include.IsCollection || CollectionAccessFinder.IsCollectionType(include.Expression.ReturnType))
+            return true;
+
+        foreach (var thenInclude in include.ThenIncludes)
+        {
+            if (IncludesCollection(thenInclude))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Finds a member access or method call of a collection type in an expression.
+    /// </summary>
+    private sealed class CollectionAccessFinder : ExpressionVisitor
+    {
+        private bool _found;
+
+        /// <summary>
+        /// A type a navigation or projection can load several rows into. <see cref="string"/> and <c>byte[]</c> are
+        /// enumerable but are column values.
+        /// </summary>
+        public static bool IsCollectionType(Type type)
+            => type != typeof(string) && type != typeof(byte[]) && typeof(IEnumerable).IsAssignableFrom(type);
+
+        public static bool Contains(LambdaExpression? expression)
+        {
+            if (expression is null)
+                return false;
+
+            var finder = new CollectionAccessFinder();
+            finder.Visit(expression.Body);
+            return finder._found;
+        }
+
+        public override Expression? Visit(Expression? node)
+        {
+            if (_found || node is null)
+                return node;
+
+            if (node is MemberExpression or MethodCallExpression && IsCollectionType(node.Type))
+            {
+                _found = true;
+                return node;
+            }
+
+            return base.Visit(node);
+        }
     }
 
     /// <summary>
@@ -570,7 +719,8 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
         var result = await ExecuteAsync(
             (query, ct) => query.Select(selector).ToListAsync(ct),
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            selector).ConfigureAwait(false);
 
         return result.Count == 0 ? null : result;
     }
@@ -604,7 +754,7 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
         // Ordering and paging apply, as in reads: only the selected page is updated.
-        var query = BuildBulkQuery(context.Set<TEntity>().AsSplitQuery());
+        var query = BuildBulkQuery(context.Set<TEntity>());
 
         var entities = await query.ToListAsync(cancellationToken).ConfigureAwait(false);
 

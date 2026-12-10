@@ -186,6 +186,12 @@ public abstract class QueryBuilderBase<TEntity> :
         return (IFilterableQuery<TEntity>)CreateWithState(State.WithSelect(selector));
     }
 
+    public IFilterableQuery<TEntity> AsSingleQuery()
+        => (IFilterableQuery<TEntity>)CreateWithState(State.WithSplitting(QuerySplitting.SingleQuery));
+
+    public IFilterableQuery<TEntity> AsSplitQuery()
+        => (IFilterableQuery<TEntity>)CreateWithState(State.WithSplitting(QuerySplitting.SplitQuery));
+
     // === IOrderableQuery ===
 
     public IOrderedQuery<TEntity> OrderBy<TKey>(Expression<Func<TEntity, TKey>> keySelector)
