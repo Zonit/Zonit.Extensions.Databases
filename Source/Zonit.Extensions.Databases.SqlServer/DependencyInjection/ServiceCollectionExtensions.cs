@@ -307,7 +307,9 @@ public static class ServiceCollectionExtensions
         if (services.Any(descriptor => descriptor.ServiceType == typeof(MigrationRegistration<TContext>)))
             return services;
 
-        services.AddSingleton(new MigrationRegistration<TContext>(DatabaseMigrator<TContext>.ApplyAsync));
+        services.AddSingleton(new MigrationRegistration<TContext>(
+            DatabaseMigrator<TContext>.GetPendingMigrationsAsync,
+            DatabaseMigrator<TContext>.MigrateAsync));
         services.TryAddSingleton<MigrationRunner<TContext>>();
 
         // Health check "database-migrations": inert unless the host calls AddHealthChecks().
@@ -328,7 +330,7 @@ public static class ServiceCollectionExtensions
         {
             MigrationPlan.Background => ActivatorUtilities.CreateInstance<MigrationEvent<TContext>>(serviceProvider),
             MigrationPlan.Blocking => ActivatorUtilities.CreateInstance<BlockingMigrationEvent<TContext>>(serviceProvider),
-            _ => new GatedMigrationEvent<TContext>(gate),
+            _ => new GatedMigrationEvent<TContext>(gate, serviceProvider),
         };
     }
 

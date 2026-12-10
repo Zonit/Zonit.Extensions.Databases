@@ -20,13 +20,18 @@ internal enum MigrationGateState
 }
 
 /// <summary>
-/// The gates of every context, for the health check.
+/// The startup migration of a context, for the health check and the host start.
 /// </summary>
 internal interface IMigrationGate
 {
     Type ContextType { get; }
 
     MigrationGateState GetState(out Exception? failure);
+
+    /// <summary>
+    /// The host is starting: starts the migration if the context migrates with the host start.
+    /// </summary>
+    void StartWithHost();
 }
 
 /// <summary>

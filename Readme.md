@@ -597,19 +597,24 @@ configuration:
 | `MigrationMode` | Startup | Database use while migrating | Failure |
 |-----------------|---------|------------------------------|---------|
 | `Gated` (default since 1.1.4) | Does not wait. The migration starts when the host starts, or at the first database use if that comes first (for example seeding before `app.Run()`). | Waits for that context's migration only. Each context is usable as soon as its own migration has been applied. | Every waiting and later use of the context throws `DatabaseMigrationException` (`Migration of {Context} failed.`, inner exception = the cause). The error is logged and the application is stopped. |
-| `Blocking` | Waits. Migrations finish before any hosted service starts, so before the app serves requests (they run in `IHostedLifecycleService.StartingAsync`; registration order does not matter). | Not held. | Startup is aborted. |
+| `Blocking` | Waits. Migrations finish before any hosted service starts, so before the app serves requests (they run in `IHostedLifecycleService.StartingAsync`; registration order does not matter). All blocking contexts migrate together. | Not held. | Startup is aborted. |
 | `Background` (the default before 1.1.4) | Does not wait. | Not held: the app may use the old schema. | The host stops. |
 
-Migrations run one at a time within the process, across all contexts and in every mode, in registration order:
-- `Gated` and `Blocking` contexts queue when the host starts.
-- `Background` contexts queue after them, when the host starts its services.
-- A database use before the host starts queues its context at that moment.
+In every mode a context's startup migration has two steps:
 
-Contexts often share one database, and migrating them at the same time races. On a database that does not exist yet, every context tries to create it (`Database '...' already exists`). That could happen in `Background` mode up to 1.1.3.
+1. **Check.** The context reads its pending migrations. The checks of all contexts run at the same time (at most 8 at once) and create nothing: a database that does not exist yet has every migration pending. A context with nothing pending is done. After a restart, each context is ready after one short query, whatever the other contexts do.
+2. **Apply.** Contexts with pending migrations apply them database by database. Within one database they go one at a time, in registration order. Different databases migrate in parallel. A database that does not exist yet is created once, by the first context in its turn. Migrating several contexts of one database at the same time races: each tries to create a missing database (`Database '...' already exists`), which could happen in `Background` mode up to 1.1.3. SQL Server serializes the migrations of one database anyway.
 
-In `Gated` mode each context opens as soon as its own migration has been applied, while the app is already serving. A `Blocking` context registered after `Gated` ones also waits for their migrations.
+A context's database is the server and database name of its connection string, compared case-insensitively. `.`, `(local)`, `localhost`, `127.0.0.1` and the machine name count as one server, and the default port 1433 is ignored. Connection strings that name the same database in other ways, such as an IP address and a DNS name, count as different databases.
 
-A migration must not use another context. If it uses one whose migration is still queued behind it, it fails at once instead of waiting forever.
+What each mode waits for:
+- `Gated`: startup waits for nothing. A database use of a context waits for that context only: its check and, if it has pending migrations, the earlier migrations of its database and its own.
+- `Blocking`: startup waits for every blocking context. They all start together, so startup takes as long as the slowest database, not the sum. A context with nothing pending costs one check, and a context does not wait for other databases.
+- `Background`: nothing waits.
+
+`Gated` and `Blocking` contexts start when the host starts, in registration order. `Background` contexts start after them, when the host starts its services. A database use of a `Gated` context before the host starts starts that context at once.
+
+A migration must not use another context. If it uses a context of the same database whose migration has not run yet, it fails at once instead of waiting forever. A context of another database is waited for.
 
 Design-time tools (`dotnet ef`, the Package Manager Console) build the app without starting it. For them (`EF.IsDesignTime`) startup migrations are off and nothing waits, so `dotnet ef database update <migration>` and `dotnet ef migrations remove` act on the schema as it is.
 
@@ -679,6 +684,11 @@ Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10
   an older 1.1.x): `Gated` is the default, and the obsolete `MigrationOptions.UseBackgroundMigration` and
   `AddDbMigrationSqlServer<TContext>(bool)` are removed; set `Mode` instead (`true` was `MigrationMode.Background`,
   `false` was `MigrationMode.Blocking`).
+- **Startup migrations run in parallel where they can** (see [Migrations](#migrations)). 1.1.4 ran them one at a
+  time across the whole process. Now the pending checks of all contexts run together, and a context with nothing
+  pending is ready right after its check. Only migrations of the same database run one at a time, in registration
+  order; different databases migrate in parallel. `Blocking` startup takes as long as the slowest database. A
+  migration that uses a context of another database now waits for it instead of failing.
 - **Soft-deleted rows are hidden** in contexts deriving from `DatabaseContextBase` (see
   [Soft-Deleted Rows Are Hidden](#soft-deleted-rows-are-hidden)): reads and `GetByIdAsync` no longer return them, and
   `DeleteAsync(id)` returns `false` for a row that is already soft-deleted. Use `WithDeleted()` where you need them,

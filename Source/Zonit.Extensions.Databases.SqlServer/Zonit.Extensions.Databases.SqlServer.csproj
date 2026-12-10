@@ -27,4 +27,8 @@
 	<ItemGroup>
 		<ProjectReference Include="..\Zonit.Extensions.Databases\Zonit.Extensions.Databases.csproj" />
 	</ItemGroup>
+
+	<ItemGroup>
+		<InternalsVisibleTo Include="Zonit.Extensions.Databases.Tests" />
+	</ItemGroup>
 </Project>

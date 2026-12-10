@@ -160,35 +160,41 @@ public sealed class HoldingCommandInterceptor(string marker) : DbCommandIntercep
 /// Records which context ran each command, in order, and slows every command down so that migrations running at the
 /// same time would interleave. Commands containing <see cref="ProbeMarker"/> (the test's own queries) are not recorded.
 /// </summary>
+/// <remarks>
+/// The pending-migration check (phase 1) only reads (<c>SELECT</c>); applying migrations (phase 2) writes: EF Core's
+/// migration lock, the history table, the migration itself. So a context's apply span runs from its first command that
+/// is not a <c>SELECT</c> to its last one.
+/// </remarks>
 public sealed class MigrationCommandRecorder : DbCommandInterceptor
 {
     public const string ProbeMarker = "'probe'";
 
     private static readonly TimeSpan Delay = TimeSpan.FromMilliseconds(20);
-    private readonly ConcurrentQueue<Type> _commands = new();
+    private readonly ConcurrentQueue<(Type Context, bool Writes)> _commands = new();
 
-    public IReadOnlyList<Type> Commands => _commands.ToList();
+    public IReadOnlyList<(Type Context, bool Writes)> Commands => _commands.ToList();
 
     /// <summary>
-    /// How many contexts' migrations overlapped at most: each context's span runs from its first recorded command to its
-    /// last.
+    /// How many contexts applied migrations at the same time, at most.
     /// </summary>
     public int MaxConcurrentMigrations()
     {
-        var commands = Commands;
-        var spans = commands
-            .Select((context, index) => (context, index))
-            .GroupBy(c => c.context)
-            .Select(g => (First: g.Min(c => c.index), Last: g.Max(c => c.index)))
-            .ToList();
-
-        return Enumerable.Range(0, commands.Count).Max(i => spans.Count(s => s.First <= i && i <= s.Last));
+        var spans = ApplySpans();
+        return Enumerable.Range(0, Commands.Count).Max(i => spans.Count(s => s.First <= i && i <= s.Last));
     }
 
     /// <summary>
-    /// The contexts in the order their migrations started.
+    /// The contexts in the order they started applying migrations.
     /// </summary>
-    public IReadOnlyList<Type> MigrationOrder() => Commands.Distinct().ToList();
+    public IReadOnlyList<Type> MigrationOrder() => ApplySpans().OrderBy(s => s.First).Select(s => s.Context).ToList();
+
+    private List<(Type Context, int First, int Last)> ApplySpans()
+        => Commands
+            .Select((command, index) => (command.Context, command.Writes, index))
+            .Where(c => c.Writes)
+            .GroupBy(c => c.Context)
+            .Select(g => (g.Key, g.Min(c => c.index), g.Max(c => c.index)))
+            .ToList();
 
     public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
         DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
@@ -246,7 +252,7 @@ public sealed class MigrationCommandRecorder : DbCommandInterceptor
         if (eventData.Context is null || command.CommandText.Contains(ProbeMarker, StringComparison.Ordinal))
             return false;
 
-        _commands.Enqueue(eventData.Context.GetType());
+        _commands.Enqueue((eventData.Context.GetType(), !command.CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)));
         return true;
     }
 }

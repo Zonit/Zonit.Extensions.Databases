@@ -4,8 +4,15 @@ namespace Zonit.Extensions;
 /// How the pending EF Core migrations of a context are applied when the application starts.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Set it per context with <see cref="MigrationOptions.Mode"/>, or for every context with
 /// <see cref="DatabaseMigrationOptions.Mode"/>. The default is <see cref="Gated"/>.
+/// </para>
+/// <para>
+/// In every mode a migration first checks for pending migrations, concurrently with the other contexts, and is done
+/// if there are none. Otherwise it applies them in its database's turn. Migrations of one database (server and
+/// database name of the connection) run one at a time, in registration order. Different databases migrate in parallel.
+/// </para>
 /// </remarks>
 public enum MigrationMode
 {
@@ -23,16 +30,15 @@ public enum MigrationMode
     /// <see cref="Blocking"/>. Design-time tools (<c>dotnet ef</c>) neither wait nor trigger the migration: they manage
     /// the schema themselves.
     /// <para>
-    /// In every mode, migrations run one at a time within the process, across all contexts, in registration order.
-    /// Contexts that share a database never migrate it concurrently. In this mode each context opens as soon as its own
-    /// migration has been applied.
+    /// Each context opens as soon as its own migration is done: right after the check when nothing is pending.
     /// </para>
     /// </remarks>
     Gated,
 
     /// <summary>
     /// The migration completes before any hosted service starts, and so before an ASP.NET Core app serves requests.
-    /// A failure aborts startup.
+    /// A failure aborts startup. The migrations of all blocking contexts start together, so startup waits for the
+    /// slowest database rather than for the sum of all migrations.
     /// </summary>
     Blocking,
 

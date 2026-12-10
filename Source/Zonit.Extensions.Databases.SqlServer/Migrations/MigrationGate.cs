@@ -27,46 +27,64 @@ internal enum MigrationPlan
 
 /// <summary>
 /// Registered by <c>AddDbMigrationSqlServer</c>: marks <typeparamref name="TContext"/> for startup migrations and
-/// carries the migration routine, so that its dynamic-code requirement stays on the registration method. The routine
-/// applies the pending migrations; its caller holds the <see cref="MigrationQueue"/> turn.
+/// carries the migration routines, so that their dynamic-code requirement stays on the registration method.
 /// </summary>
-internal sealed class MigrationRegistration<TContext>(Func<IDbContextFactory<TContext>, ILogger?, CancellationToken, Task> migrate)
+internal sealed class MigrationRegistration<TContext>(
+    Func<TContext, CancellationToken, Task<IReadOnlyList<string>>> getPendingMigrations,
+    Func<TContext, CancellationToken, Task> migrate)
     where TContext : DbContext
 {
-    public Func<IDbContextFactory<TContext>, ILogger?, CancellationToken, Task> Migrate { get; } = migrate;
+    public Func<TContext, CancellationToken, Task<IReadOnlyList<string>>> GetPendingMigrations { get; } = getPendingMigrations;
+
+    public Func<TContext, CancellationToken, Task> Migrate { get; } = migrate;
 }
 
 /// <summary>
-/// Runs the registered migration with the application's context factory. Constructed by the container, and resolved
-/// only when the migration starts: resolving the factory earlier, from inside the context options, would be circular.
+/// Runs the registered migration routines with the application's context factory. Constructed by the container, and
+/// resolved only when the migration starts: resolving the factory earlier, from inside the context options, would be
+/// circular.
 /// </summary>
 internal sealed class MigrationRunner<TContext>(IDbContextFactory<TContext> contextFactory, MigrationRegistration<TContext> registration)
     where TContext : DbContext
 {
-    public Task RunAsync(ILogger? logger, CancellationToken cancellationToken)
-        => registration.Migrate(contextFactory, logger, cancellationToken);
+    public Task<TContext> CreateContextAsync(CancellationToken cancellationToken)
+        => contextFactory.CreateDbContextAsync(cancellationToken);
+
+    public Task<IReadOnlyList<string>> GetPendingMigrationsAsync(TContext context, CancellationToken cancellationToken)
+        => registration.GetPendingMigrations(context, cancellationToken);
+
+    public Task MigrateAsync(TContext context, CancellationToken cancellationToken)
+        => registration.Migrate(context, cancellationToken);
 }
 
 /// <summary>
-/// The <see cref="MigrationMode.Gated"/> gate of one context type, one per service provider. Database uses wait on it
-/// (through <see cref="MigrationGateInterceptor{TContext}"/>) until the migration has been applied.
+/// The startup migration of one context type, one per service provider, and the <see cref="MigrationMode.Gated"/> gate
+/// that database uses wait on (through <see cref="MigrationGateInterceptor{TContext}"/>) until it has been applied.
 /// </summary>
 /// <remarks>
 /// <para>
-/// The settings are resolved, and the migration started, once and lazily: by whichever comes first of the host
-/// start (<see cref="Backgrounds.GatedMigrationEvent{TContext}"/>) and the first database use that finds the gate
-/// closed. So a database use before the host starts (seeding in <c>Program.cs</c>) runs the migration and waits for it
-/// instead of hanging.
+/// The settings are resolved once, at runtime. The migration starts once:
 /// </para>
+/// <list type="bullet">
+/// <item><description>
+/// <see cref="MigrationPlan.Gated"/> and <see cref="MigrationPlan.Blocking"/>: when the host starts
+/// (<see cref="IHostedLifecycleService.StartingAsync"/> of the first migration service starts all of them, in
+/// registration order). A gated context's first database use before that starts it too, so seeding in
+/// <c>Program.cs</c> runs the migration and waits for it instead of hanging.
+/// </description></item>
+/// <item><description>
+/// <see cref="MigrationPlan.Background"/>: when the host starts its services (<see cref="IHostedService.StartAsync"/>).
+/// </description></item>
+/// </list>
 /// <para>
 /// The migration runs on its own flow, which bypasses the gate (an <see cref="AsyncLocal{T}"/>): otherwise its own
-/// connections would wait for it.
+/// connections would wait for it. It first checks for pending migrations, concurrently with the other contexts, then
+/// applies them in its database's lane (<see cref="MigrationScheduler"/>). The gate opens as soon as its own migration
+/// is done: at once after the check when nothing is pending.
 /// </para>
 /// <para>
-/// Migrations run one at a time in the process (<see cref="MigrationQueue"/>). Starting the migration takes its place in
-/// the queue at once, so contexts migrate in the order their migrations started, which is registration order for the
-/// host start. Each gate opens as soon as its own migration has been applied. A migration that uses another context
-/// whose gate is still closed fails at once: that context is queued behind it, so the wait would never end.
+/// A migration that uses another context of the same database whose gate is still closed fails at once: that context's
+/// migration runs after it in the lane, so the wait would never end.
 /// </para>
 /// <para>
 /// In every plan other than <see cref="MigrationPlan.Gated"/> the gate is open from the start. At design time
@@ -74,24 +92,24 @@ internal sealed class MigrationRunner<TContext>(IDbContextFactory<TContext> cont
 /// <see cref="MigrationPlan.None"/>: the tools manage the schema themselves.
 /// </para>
 /// </remarks>
-internal sealed class MigrationGate<TContext> : IMigrationGate, IDisposable
+internal sealed class MigrationGate<TContext>(IServiceProvider services) : IMigrationGate, IDisposable
     where TContext : DbContext
 {
-    private readonly IServiceProvider _services;
-    private readonly object _sync = new();
+    private readonly Lock _sync = new();
     private readonly AsyncLocal<bool> _bypass = new();
     private readonly CancellationTokenSource _stopping = new();
 
-    // Null until the gate is resolved as open (Task.CompletedTask) or the gated migration has started (the migration).
-    // The gate is open once this task has completed successfully.
+    // What database uses wait for. Null until the gate is resolved as open (Task.CompletedTask) or the gated migration
+    // has started (the migration). The gate is open once this task has completed successfully.
     private volatile Task? _gate;
+    private Task? _migration;
     private MigrationPlan? _plan;
+    private string? _database;
     private ILogger? _logger;
 
-    public MigrationGate(IServiceProvider services)
-    {
-        _services = services;
-    }
+    // The options the application builds for TContext, read once (building them runs application code).
+    private DbContextOptions<TContext>? _options;
+    private volatile bool _optionsRead;
 
     /// <summary>
     /// The name of the per-context <see cref="MigrationOptions"/>.
@@ -104,6 +122,11 @@ internal sealed class MigrationGate<TContext> : IMigrationGate, IDisposable
     public bool IsOpen => _gate is { IsCompletedSuccessfully: true };
 
     public Type ContextType => typeof(TContext);
+
+    /// <summary>
+    /// The key of the database the context migrates (<see cref="DatabaseKey"/>), read from its options once.
+    /// </summary>
+    public string Database => _database ??= ReadDatabaseKey();
 
     /// <summary>
     /// The state for the health check. Resolves the plan if needed, without starting the migration.
@@ -160,6 +183,47 @@ internal sealed class MigrationGate<TContext> : IMigrationGate, IDisposable
     }
 
     /// <summary>
+    /// Starts the migration if it has not started yet, whatever the plan. Returns the migration: completed for
+    /// <see cref="MigrationPlan.None"/>.
+    /// </summary>
+    public Task Start(bool? wired = null)
+    {
+        var migration = _migration;
+        if (migration is not null)
+            return migration;
+
+        var plan = Resolve(wired);
+        if (plan == MigrationPlan.None)
+            return Task.CompletedTask;
+
+        // Outside the lock, like Resolve: it builds the context options.
+        var database = Database;
+
+        lock (_sync)
+        {
+            if (_migration is null)
+            {
+                _migration = StartMigration(plan, database);
+                if (plan == MigrationPlan.Gated)
+                    _gate = _migration;
+            }
+
+            return _migration;
+        }
+    }
+
+    /// <summary>
+    /// The host is starting: starts the migration of a <see cref="MigrationPlan.Gated"/> or
+    /// <see cref="MigrationPlan.Blocking"/> context. A <see cref="MigrationPlan.Background"/> context starts with its
+    /// hosted service instead.
+    /// </summary>
+    public void StartWithHost()
+    {
+        if (Resolve() is MigrationPlan.Gated or MigrationPlan.Blocking)
+            Start();
+    }
+
+    /// <summary>
     /// Resolves the plan and, for <see cref="MigrationPlan.Gated"/>, starts the migration if it has not started yet.
     /// </summary>
     /// <returns>The task the gate waits for: completed successfully when open.</returns>
@@ -169,20 +233,14 @@ internal sealed class MigrationGate<TContext> : IMigrationGate, IDisposable
         if (gate is not null)
             return gate;
 
-        if (Resolve(wired) != MigrationPlan.Gated)
-            return _gate!;
-
-        lock (_sync)
-        {
-            return _gate ??= StartMigration();
-        }
+        return Resolve(wired) == MigrationPlan.Gated ? Start(wired) : _gate!;
     }
 
     /// <summary>
     /// Blocks until the gate is open. Returns at once when it is open or on the migration's own flow.
     /// </summary>
     /// <exception cref="DatabaseMigrationException">The migration failed.</exception>
-    /// <exception cref="InvalidOperationException">Called from another context's migration.</exception>
+    /// <exception cref="InvalidOperationException">Called from the migration of another context of the same database.</exception>
     public void Wait()
     {
         if (_bypass.Value)
@@ -192,7 +250,7 @@ internal sealed class MigrationGate<TContext> : IMigrationGate, IDisposable
         if (gate.IsCompletedSuccessfully)
             return;
 
-        ThrowIfInsideAnotherMigration();
+        ThrowIfInsideAMigrationOfTheSameDatabase();
 
         try
         {
@@ -209,7 +267,7 @@ internal sealed class MigrationGate<TContext> : IMigrationGate, IDisposable
     /// </summary>
     /// <exception cref="DatabaseMigrationException">The migration failed.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled first.</exception>
-    /// <exception cref="InvalidOperationException">Called from another context's migration.</exception>
+    /// <exception cref="InvalidOperationException">Called from the migration of another context of the same database.</exception>
     public async ValueTask WaitAsync(CancellationToken cancellationToken)
     {
         if (_bypass.Value)
@@ -219,7 +277,7 @@ internal sealed class MigrationGate<TContext> : IMigrationGate, IDisposable
         if (gate.IsCompletedSuccessfully)
             return;
 
-        ThrowIfInsideAnotherMigration();
+        ThrowIfInsideAMigrationOfTheSameDatabase();
 
         try
         {
@@ -236,19 +294,19 @@ internal sealed class MigrationGate<TContext> : IMigrationGate, IDisposable
     }
 
     /// <summary>
-    /// Cancels a running gated migration and waits (up to <paramref name="cancellationToken"/>) for it to end.
+    /// Cancels a running migration and waits (up to <paramref name="cancellationToken"/>) for it to end.
     /// </summary>
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         CancelMigration();
 
-        var gate = _gate;
-        if (gate is null || gate.IsCompleted)
+        var migration = _migration;
+        if (migration is null || migration.IsCompleted)
             return;
 
         try
         {
-            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await migration.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception)
         {
@@ -259,27 +317,27 @@ internal sealed class MigrationGate<TContext> : IMigrationGate, IDisposable
     public void Dispose() => CancelMigration();
 
     /// <summary>
-    /// Migrations run one at a time: this context's migration is queued behind the one the current flow runs, so
-    /// waiting for it here would never end.
+    /// Migrations of one database run one at a time: if the current flow applies a migration of this context's
+    /// database, this context's migration runs after it, so waiting for it here would never end.
     /// </summary>
-    private static void ThrowIfInsideAnotherMigration()
+    private void ThrowIfInsideAMigrationOfTheSameDatabase()
     {
-        if (MigrationQueue.Current is { } migrating)
+        if (MigrationScheduler.Current is { } migrating && migrating.Database == Database)
         {
             throw new InvalidOperationException(
-                $"The migration of {migrating.Name} uses {typeof(TContext).Name}, whose own migration has not been " +
-                "applied yet. Startup migrations run one at a time, so the migration would wait forever. A migration " +
-                "must not use another context.");
+                $"The migration of {migrating.Context.Name} uses {typeof(TContext).Name}, whose own migration has not " +
+                "been applied yet. Migrations of one database run one at a time, so the migration would wait forever. " +
+                "A migration must not use another context.");
         }
     }
 
     private (bool AutoMigrate, MigrationMode Mode) ReadSettings()
     {
-        if (_services.GetService<MigrationRegistration<TContext>>() is null)
+        if (services.GetService<MigrationRegistration<TContext>>() is null)
             return (false, MigrationMode.Gated);
 
-        var global = _services.GetService<IOptionsMonitor<DatabaseMigrationOptions>>()?.CurrentValue;
-        var context = _services.GetService<IOptionsMonitor<MigrationOptions>>()?.Get(OptionsName);
+        var global = services.GetService<IOptionsMonitor<DatabaseMigrationOptions>>()?.CurrentValue;
+        var context = services.GetService<IOptionsMonitor<MigrationOptions>>()?.Get(OptionsName);
 
         // Per context (explicit) > global > built-in default.
         return (
@@ -323,57 +381,137 @@ internal sealed class MigrationGate<TContext> : IMigrationGate, IDisposable
         }
     }
 
+    private DbContextOptions<TContext>? ReadOptions()
+    {
+        if (_optionsRead)
+            return _options;
+
+        using (var scope = services.CreateScope())
+            _options = scope.ServiceProvider.GetService<DbContextOptions<TContext>>();
+
+        _optionsRead = true;
+        return _options;
+    }
+
     /// <summary>
     /// Whether the options the application builds for <typeparamref name="TContext"/> contain this gate's interceptor.
     /// </summary>
     private bool IsWired()
-    {
-        using var scope = _services.CreateScope();
-        var interceptors = scope.ServiceProvider.GetService<DbContextOptions<TContext>>()
-            ?.FindExtension<CoreOptionsExtension>()
-            ?.Interceptors;
+        => ReadOptions()?.FindExtension<CoreOptionsExtension>()?.Interceptors
+            ?.Any(i => i is MigrationGateInterceptor<TContext> interceptor && ReferenceEquals(interceptor.Gate, this)) == true;
 
-        return interceptors?.Any(i => i is MigrationGateInterceptor<TContext> interceptor && ReferenceEquals(interceptor.Gate, this)) == true;
-    }
+    private string ReadDatabaseKey() => ReadOptions() is { } options ? DatabaseKey.Of(options) : string.Empty;
 
     // Called under _sync.
-    private Task StartMigration()
+    private Task StartMigration(MigrationPlan plan, string database)
     {
-        var runner = _services.GetRequiredService<MigrationRunner<TContext>>();
-        var lifetime = _services.GetService<IHostApplicationLifetime>();
+        var runner = services.GetRequiredService<MigrationRunner<TContext>>();
+        var lifetime = services.GetService<IHostApplicationLifetime>();
 
         lifetime?.ApplicationStopping.Register(static state => ((MigrationGate<TContext>)state!).CancelMigration(), this);
 
-        // Take the place in the migration queue now, so that migrations run in the order they were started. Cancelled
-        // (and never run) when the application stops first.
-        var turn = MigrationQueue.WaitTurnAsync(_stopping.Token);
+        // Take the place in the database's lane now, so that its migrations run in the order they were started.
+        var ticket = MigrationScheduler.TakeTicket(database, typeof(TContext));
 
         // The migration belongs to the application, not to the caller that happened to start it: do not let it inherit
         // that caller's execution context.
         if (ExecutionContext.IsFlowSuppressed())
-            return Task.Run(() => MigrateAsync(turn, runner, lifetime));
+            return Task.Run(() => MigrateAsync(plan, database, ticket, runner, lifetime));
 
         using (ExecutionContext.SuppressFlow())
-            return Task.Run(() => MigrateAsync(turn, runner, lifetime));
+            return Task.Run(() => MigrateAsync(plan, database, ticket, runner, lifetime));
     }
 
-    private async Task MigrateAsync(Task turn, MigrationRunner<TContext> runner, IHostApplicationLifetime? lifetime)
+    private async Task MigrateAsync(
+        MigrationPlan plan,
+        string database,
+        MigrationTicket ticket,
+        MigrationRunner<TContext> runner,
+        IHostApplicationLifetime? lifetime)
     {
         // This flow is the migrator: its own connections must not wait for the gate it is opening.
         _bypass.Value = true;
+        var cancellationToken = _stopping.Token;
 
         try
         {
-            // Wait for the migrations queued before this one, then run in this turn.
-            await turn.ConfigureAwait(false);
-            await MigrationQueue.RunTurnAsync(typeof(TContext), () => runner.RunAsync(Logger, _stopping.Token)).ConfigureAwait(false);
+            await using var context = await runner.CreateContextAsync(cancellationToken).ConfigureAwait(false);
+
+            // Phase 1, concurrently with the other contexts. Creates nothing.
+            var pending = await CheckAsync(runner, context, limited: true, cancellationToken).ConfigureAwait(false);
+            if (pending is { Count: 0 })
+                return;
+
+            // Phase 2, one at a time in this database.
+            await ticket.WaitForTurnAsync(cancellationToken).ConfigureAwait(false);
+
+            // The same context of another host in the process may have applied these migrations meanwhile: read again.
+            // (MigrateAsync applies only what is missing anyway; this keeps the log and the metrics right.)
+            if (ticket.Repeated)
+            {
+                pending = await CheckAsync(runner, context, limited: false, cancellationToken).ConfigureAwait(false);
+                if (pending is { Count: 0 })
+                    return;
+            }
+
+            MigrationScheduler.Current = new MigrationScope(typeof(TContext), database);
+
+            if (pending is not null)
+                Logger?.LogInformation("Applying {Count} pending migrations for {Context}...", pending.Count, typeof(TContext).Name);
+            else
+                Logger?.LogInformation("Applying pending migrations for {Context}...", typeof(TContext).Name);
+
+            await runner.MigrateAsync(context, cancellationToken).ConfigureAwait(false);
+
+            Logger?.LogInformation("Successfully applied migrations for {Context}", typeof(TContext).Name);
         }
-        catch (Exception) when (!_stopping.IsCancellationRequested)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            // The migrator has logged the cause. Never let the application run against the old schema.
-            Logger?.LogCritical("Stopping the application because the migration of {Context} failed.", typeof(TContext).Name);
-            lifetime?.StopApplication();
+            Logger?.LogError(ex, "Failed to migrate database for {Context}", typeof(TContext).Name);
+
+            // Never let the application run against the old schema. Blocking aborts startup with the exception and
+            // Background stops the host through the BackgroundService.
+            if (plan == MigrationPlan.Gated)
+            {
+                Logger?.LogCritical("Stopping the application because the migration of {Context} failed.", typeof(TContext).Name);
+                lifetime?.StopApplication();
+            }
+
             throw;
+        }
+        finally
+        {
+            ticket.Release();
+        }
+    }
+
+    /// <summary>
+    /// The pending migrations, or <see langword="null"/> when the check failed: the apply phase then decides, in the
+    /// lane (another context of the same database may be creating it right now). <c>limited</c>: whether the check
+    /// counts against <see cref="MigrationScheduler.MaxConcurrentChecks"/>.
+    /// </summary>
+    private async Task<IReadOnlyList<string>?> CheckAsync(
+        MigrationRunner<TContext> runner,
+        TContext context,
+        bool limited,
+        CancellationToken cancellationToken)
+    {
+        if (limited)
+            await MigrationScheduler.EnterCheckAsync(cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            return await runner.GetPendingMigrationsAsync(context, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            Logger?.LogDebug(ex, "Could not read the pending migrations of {Context}; applying them in turn.", typeof(TContext).Name);
+            return null;
+        }
+        finally
+        {
+            if (limited)
+                MigrationScheduler.ExitCheck();
         }
     }
 
@@ -389,5 +527,5 @@ internal sealed class MigrationGate<TContext> : IMigrationGate, IDisposable
         }
     }
 
-    private ILogger? Logger => _logger ??= _services.GetService<ILoggerFactory>()?.CreateLogger<MigrationGate<TContext>>();
+    private ILogger? Logger => _logger ??= services.GetService<ILoggerFactory>()?.CreateLogger<MigrationGate<TContext>>();
 }

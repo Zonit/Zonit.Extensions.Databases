@@ -124,20 +124,19 @@ public class GatedMigrationTests
     {
         using var othersDatabase = new SqliteTestDatabase();
         using var itemsDatabase = new SqliteTestDatabase();
-        using var thirdsDatabase = new SqliteTestDatabase();
         using var hold = new HoldingCommandInterceptor(CreateItemsMigration.Sql);
 
-        // Migrations run one at a time in registration order: Others, Items (held), then Thirds.
+        // Others has its own database. Items (held) and Thirds share one, where they migrate in registration order.
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         AddContext<OtherMigratingDbContext>(builder.Services, othersDatabase, MigrationMode.Gated);
         AddContext<MigratingDbContext>(builder.Services, itemsDatabase, MigrationMode.Gated, hold);
-        AddContext<ThirdMigratingDbContext>(builder.Services, thirdsDatabase, MigrationMode.Gated);
+        AddContext<ThirdMigratingDbContext>(builder.Services, itemsDatabase, MigrationMode.Gated);
         using var host = builder.Build();
 
         await host.StartAsync().WaitAsync(TestTimeout);
         await hold.Reached.WaitAsync(TestTimeout);
 
-        // Others is migrated and usable while Items is still migrating and Thirds is queued behind it.
+        // Others is migrated and usable while Items is still migrating and Thirds waits for it.
         var items = Task.Run(() => CountItemsAsync(host));
         var thirds = Task.Run(() => UseAsync<ThirdMigratingDbContext>(host));
         await UseAsync<OtherMigratingDbContext>(host).WaitAsync(TestTimeout);
