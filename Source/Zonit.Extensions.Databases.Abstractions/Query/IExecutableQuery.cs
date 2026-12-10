@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Linq.Expressions;
 
 namespace Zonit.Extensions.Databases;
@@ -48,29 +49,53 @@ public interface IExecutableQuery<TEntity> where TEntity : class
     /// Gets all entities matching the query.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>List of entities, or null if none found.</returns>
-    Task<IReadOnlyList<TEntity>?> GetListAsync(CancellationToken cancellationToken = default);
+    /// <returns>The entities; an empty list, never <see langword="null"/>, when no rows match.</returns>
+    Task<IReadOnlyList<TEntity>> ToListAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Gets all entities mapped to DTOs.
+    /// Gets all entities matching the query, mapped to DTOs.
     /// </summary>
     /// <typeparam name="TDto">The DTO type to map to.</typeparam>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>List of DTOs, or null if none found.</returns>
-    Task<IReadOnlyList<TDto>?> GetListAsync<TDto>(CancellationToken cancellationToken = default);
-
-    // === ANONYMOUS PROJECTION ===
+    /// <returns>The DTOs; an empty list, never <see langword="null"/>, when no rows match.</returns>
+    Task<IReadOnlyList<TDto>> ToListAsync<TDto>(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Projects entities to an anonymous type or custom projection.
+    /// Projects the entities matching the query, for example to an anonymous type:
+    /// <c>ToListAsync(b =&gt; new { b.Id, b.Name })</c>. The projection runs in the database.
     /// </summary>
     /// <typeparam name="TResult">The projection result type.</typeparam>
     /// <param name="selector">The projection expression.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>List of projected results.</returns>
-    Task<IReadOnlyList<TResult>?> SelectAsync<TResult>(
+    /// <returns>The projected results; an empty list, never <see langword="null"/>, when no rows match.</returns>
+    Task<IReadOnlyList<TResult>> ToListAsync<TResult>(
         Expression<Func<TEntity, TResult>> selector,
         CancellationToken cancellationToken = default);
+
+    // === REMOVED IN 11.0 ===
+    // The 1.1.x list methods returned null for no rows. Their replacements return an empty list, so a call site that
+    // checks for null (`?? []`, `is null`) would keep compiling with a silently changed meaning. They are kept only as
+    // compile errors that name the replacement (and, for code compiled against 1.1.x, return an empty list).
+
+    /// <summary>Removed in 11.0: use <see cref="ToListAsync(CancellationToken)"/>.</summary>
+    [Obsolete("GetListAsync returned null when no rows matched. Use ToListAsync(), which returns an empty list instead, and remove '?? []' and null checks on its result.", error: true)]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    Task<IReadOnlyList<TEntity>> GetListAsync(CancellationToken cancellationToken = default)
+        => ToListAsync(cancellationToken);
+
+    /// <summary>Removed in 11.0: use <see cref="ToListAsync{TDto}(CancellationToken)"/>.</summary>
+    [Obsolete("GetListAsync<TDto> returned null when no rows matched. Use ToListAsync<TDto>(), which returns an empty list instead, and remove '?? []' and null checks on its result.", error: true)]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    Task<IReadOnlyList<TDto>> GetListAsync<TDto>(CancellationToken cancellationToken = default)
+        => ToListAsync<TDto>(cancellationToken);
+
+    /// <summary>Removed in 11.0: use <see cref="ToListAsync{TResult}(Expression{Func{TEntity, TResult}}, CancellationToken)"/>.</summary>
+    [Obsolete("SelectAsync returned null when no rows matched. Use ToListAsync(selector), which returns an empty list instead, and remove '?? []' and null checks on its result.", error: true)]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    Task<IReadOnlyList<TResult>> SelectAsync<TResult>(
+        Expression<Func<TEntity, TResult>> selector,
+        CancellationToken cancellationToken = default)
+        => ToListAsync(selector, cancellationToken);
 
     // === AGGREGATES ===
 
@@ -92,7 +117,7 @@ public interface IExecutableQuery<TEntity> where TEntity : class
 
     /// <summary>
     /// Updates the entities the query selects: those matching the filter, after the ordering and the paging
-    /// (<c>OrderBy</c>, <c>Skip</c>, <c>Take</c>), the same rows <see cref="GetListAsync(CancellationToken)"/> returns.
+    /// (<c>OrderBy</c>, <c>Skip</c>, <c>Take</c>), the same rows <see cref="ToListAsync(CancellationToken)"/> returns.
     /// </summary>
     /// <remarks>
     /// Paging without an ordering selects an arbitrary page, as in reads: order the query to choose the rows.
@@ -106,7 +131,7 @@ public interface IExecutableQuery<TEntity> where TEntity : class
 
     /// <summary>
     /// Deletes the entities the query selects: those matching the filter, after the ordering and the paging
-    /// (<c>OrderBy</c>, <c>Skip</c>, <c>Take</c>), the same rows <see cref="GetListAsync(CancellationToken)"/> returns.
+    /// (<c>OrderBy</c>, <c>Skip</c>, <c>Take</c>), the same rows <see cref="ToListAsync(CancellationToken)"/> returns.
     /// Uses EF Core ExecuteDeleteAsync for bulk delete.
     /// </summary>
     /// <remarks>

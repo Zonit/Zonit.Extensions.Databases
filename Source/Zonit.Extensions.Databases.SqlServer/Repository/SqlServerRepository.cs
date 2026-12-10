@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 
@@ -447,9 +448,17 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<TEntity>?> GetListAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<TEntity>> ToListAsync(CancellationToken cancellationToken = default)
     {
-        return AsQuery().GetListAsync(cancellationToken);
+        return AsQuery().ToListAsync(cancellationToken);
+    }
+
+    /// <summary>Removed in 11.0: use <see cref="ToListAsync(CancellationToken)"/>.</summary>
+    [Obsolete("GetListAsync returned null when no rows matched. Use ToListAsync(), which returns an empty list instead, and remove '?? []' and null checks on its result.", error: true)]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public Task<IReadOnlyList<TEntity>> GetListAsync(CancellationToken cancellationToken = default)
+    {
+        return ToListAsync(cancellationToken);
     }
 
     /// <inheritdoc />

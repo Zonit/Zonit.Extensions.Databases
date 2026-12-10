@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Linq.Expressions;
 
 namespace Zonit.Extensions.Databases;
@@ -227,7 +228,7 @@ public interface IDatabaseRepository<TEntity> where TEntity : class
     /// </summary>
     /// <param name="count">
     /// Number of entities to take. Zero is allowed and gives an empty result, the same as a query that matches no rows
-    /// (for example <c>GetListAsync</c> returns <see langword="null"/> and <c>CountAsync</c> returns 0); the database is
+    /// (for example <c>ToListAsync</c> returns an empty list and <c>CountAsync</c> returns 0); the database is
     /// not queried.
     /// </param>
     /// <returns>Executable query.</returns>
@@ -254,8 +255,14 @@ public interface IDatabaseRepository<TEntity> where TEntity : class
     /// Gets all entities as a list.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>List of all entities or null if empty.</returns>
-    Task<IReadOnlyList<TEntity>?> GetListAsync(CancellationToken cancellationToken = default);
+    /// <returns>All entities; an empty list, never <see langword="null"/>, when there are none.</returns>
+    Task<IReadOnlyList<TEntity>> ToListAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Removed in 11.0: use <see cref="ToListAsync(CancellationToken)"/>.</summary>
+    [Obsolete("GetListAsync returned null when no rows matched. Use ToListAsync(), which returns an empty list instead, and remove '?? []' and null checks on its result.", error: true)]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    Task<IReadOnlyList<TEntity>> GetListAsync(CancellationToken cancellationToken = default)
+        => ToListAsync(cancellationToken);
 
     /// <summary>
     /// Gets the first entity.

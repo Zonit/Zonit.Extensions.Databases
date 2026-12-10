@@ -38,7 +38,7 @@ public interface IDatabaseExtension
 /// // Usage in query:
 /// var blogs = await _blogRepository.AsQuery()
 ///     .Extension(x => x.Author)  // Loads Author from external service
-///     .GetListAsync();
+///     .ToListAsync();
 /// </code>
 /// </example>
 public interface IDatabaseExtension<TExtension> : IDatabaseExtension where TExtension : class

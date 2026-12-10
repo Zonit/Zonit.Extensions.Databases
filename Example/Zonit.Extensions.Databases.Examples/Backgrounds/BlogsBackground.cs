@@ -30,15 +30,16 @@ internal class BlogsBackground(
         var blogs = await _blogsRepository
             .AsQuery()
             .Extension(x => x.User)
-            .GetListAsync(stoppingToken);
+            .ToListAsync(stoppingToken);
 
-        if (blogs is not null)
-            foreach (var blog in blogs)
-            {
-                _logger.LogInformation("Blog: {User} {Id} {Title} {Content} {Created}", blog.User, blog.Id, blog.Title, blog.Content, blog.Created);
-            }
-        else
+        // ToListAsync never returns null: no rows is an empty list.
+        if (blogs.Count == 0)
             _logger.LogInformation("Blogs not found");
+
+        foreach (var blog in blogs)
+        {
+            _logger.LogInformation("Blog: {User} {Id} {Title} {Content} {Created}", blog.User, blog.Id, blog.Title, blog.Content, blog.Created);
+        }
 
         // Read first
         var blogFirst = await _blogsRepository

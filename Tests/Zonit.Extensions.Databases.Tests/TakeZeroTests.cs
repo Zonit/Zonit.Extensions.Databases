@@ -10,16 +10,16 @@ namespace Zonit.Extensions.Databases.Tests;
 public class TakeZeroTests
 {
     [Fact]
-    public async Task Take_Zero_GetListAsync_ReturnsSameAsEmptyTable()
+    public async Task Take_Zero_ToListAsync_ReturnsSameAsEmptyTable()
     {
         var blogs = new BlogRepository<Blog>(BlogDatabase.CreateSeeded());
         var emptyBlogs = new BlogRepository<Blog>(BlogDatabase.CreateEmpty());
 
-        var page = await blogs.OrderBy(b => b.Name).Take(0).GetListAsync();
-        var emptyTable = await emptyBlogs.GetListAsync();
+        var page = await blogs.OrderBy(b => b.Name).Take(0).ToListAsync();
+        var emptyTable = await emptyBlogs.ToListAsync();
 
-        Assert.Null(emptyTable);
-        Assert.Null(page);
+        Assert.Empty(emptyTable);
+        Assert.Empty(page);
     }
 
     [Fact]
@@ -27,12 +27,12 @@ public class TakeZeroTests
     {
         var posts = new BlogRepository<Post>(BlogDatabase.CreateSeeded());
 
-        Assert.Null(await posts.Take(0).GetListAsync());
-        Assert.Null(await posts.AsQuery().Take(0).GetListAsync());
-        Assert.Null(await posts.Skip(1).Take(0).GetListAsync());
-        Assert.Null(await posts.OrderBy(p => p.Title).Skip(1).Take(0).GetListAsync());
-        Assert.Null(await posts.Where(p => p.IsPublished).Take(0).GetListAsync());
-        Assert.Null(await posts.Include(p => p.Tags).Take(0).GetListAsync());
+        Assert.Empty(await posts.Take(0).ToListAsync());
+        Assert.Empty(await posts.AsQuery().Take(0).ToListAsync());
+        Assert.Empty(await posts.Skip(1).Take(0).ToListAsync());
+        Assert.Empty(await posts.OrderBy(p => p.Title).Skip(1).Take(0).ToListAsync());
+        Assert.Empty(await posts.Where(p => p.IsPublished).Take(0).ToListAsync());
+        Assert.Empty(await posts.Include(p => p.Tags).Take(0).ToListAsync());
     }
 
     [Fact]
@@ -45,9 +45,9 @@ public class TakeZeroTests
         Assert.Null(await query.GetAsync<Post>());
         Assert.Null(await query.GetFirstAsync());
         Assert.Null(await query.GetFirstAsync<Post>());
-        Assert.Null(await query.GetListAsync());
-        Assert.Null(await query.GetListAsync<Post>());
-        Assert.Null(await query.SelectAsync(p => p.Title));
+        Assert.Empty(await query.ToListAsync());
+        Assert.Empty(await query.ToListAsync<Post>());
+        Assert.Empty(await query.ToListAsync(p => p.Title));
         Assert.False(await query.AnyAsync());
         Assert.Equal(0, await query.CountAsync());
     }
@@ -59,8 +59,8 @@ public class TakeZeroTests
         var query = posts.Where(p => p.IsPublished).Take(0);
 
         Assert.Null(await query.GetFirstAsync());
-        Assert.Null(await query.GetListAsync());
-        Assert.Null(await query.SelectAsync(p => p.Id));
+        Assert.Empty(await query.ToListAsync());
+        Assert.Empty(await query.ToListAsync(p => p.Id));
         Assert.False(await query.AnyAsync());
         Assert.Equal(0, await query.CountAsync());
         Assert.Null(await query.UpdateRangeAsync(p => p.Title = "changed"));
@@ -76,7 +76,7 @@ public class TakeZeroTests
         var updated = await posts.Where(p => p.IsPublished).Take(0).UpdateRangeAsync(p => p.Title = "changed");
 
         Assert.Null(updated);
-        Assert.Null(await posts.Where(p => p.Title == "changed").GetListAsync());
+        Assert.Empty(await posts.Where(p => p.Title == "changed").ToListAsync());
     }
 
     [Fact]
@@ -94,9 +94,9 @@ public class TakeZeroTests
     {
         var posts = new BlogRepository<Post>(BlogDatabase.CreateSeeded());
 
-        var page = await posts.OrderBy(p => p.Title).Take(1).GetListAsync();
+        var page = await posts.OrderBy(p => p.Title).Take(1).ToListAsync();
 
-        Assert.Equal("draft", Assert.Single(page!).Title);
+        Assert.Equal("draft", Assert.Single(page).Title);
     }
 
     private sealed class ThrowingContextFactory : IDbContextFactory<BlogDbContext>

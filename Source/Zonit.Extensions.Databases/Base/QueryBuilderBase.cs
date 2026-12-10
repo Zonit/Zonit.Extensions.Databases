@@ -301,9 +301,9 @@ public abstract class QueryBuilderBase<TEntity> :
     public abstract Task<TDto?> GetAsync<TDto>(CancellationToken cancellationToken = default);
     public abstract Task<TEntity?> GetFirstAsync(CancellationToken cancellationToken = default);
     public abstract Task<TDto?> GetFirstAsync<TDto>(CancellationToken cancellationToken = default);
-    public abstract Task<IReadOnlyList<TEntity>?> GetListAsync(CancellationToken cancellationToken = default);
-    public abstract Task<IReadOnlyList<TDto>?> GetListAsync<TDto>(CancellationToken cancellationToken = default);
-    public abstract Task<IReadOnlyList<TResult>?> SelectAsync<TResult>(
+    public abstract Task<IReadOnlyList<TEntity>> ToListAsync(CancellationToken cancellationToken = default);
+    public abstract Task<IReadOnlyList<TDto>> ToListAsync<TDto>(CancellationToken cancellationToken = default);
+    public abstract Task<IReadOnlyList<TResult>> ToListAsync<TResult>(
         Expression<Func<TEntity, TResult>> selector,
         CancellationToken cancellationToken = default);
     public abstract Task<bool> AnyAsync(CancellationToken cancellationToken = default);

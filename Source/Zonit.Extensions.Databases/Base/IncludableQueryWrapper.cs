@@ -161,16 +161,16 @@ internal sealed class IncludableQueryWrapper<TEntity, TProperty> : IIncludableQu
     public Task<TDto?> GetFirstAsync<TDto>(CancellationToken cancellationToken = default)
         => _queryBuilder.GetFirstAsync<TDto>(cancellationToken);
 
-    public Task<IReadOnlyList<TEntity>?> GetListAsync(CancellationToken cancellationToken = default)
-        => _queryBuilder.GetListAsync(cancellationToken);
+    public Task<IReadOnlyList<TEntity>> ToListAsync(CancellationToken cancellationToken = default)
+        => _queryBuilder.ToListAsync(cancellationToken);
 
-    public Task<IReadOnlyList<TDto>?> GetListAsync<TDto>(CancellationToken cancellationToken = default)
-        => _queryBuilder.GetListAsync<TDto>(cancellationToken);
+    public Task<IReadOnlyList<TDto>> ToListAsync<TDto>(CancellationToken cancellationToken = default)
+        => _queryBuilder.ToListAsync<TDto>(cancellationToken);
 
-    public Task<IReadOnlyList<TResult>?> SelectAsync<TResult>(
+    public Task<IReadOnlyList<TResult>> ToListAsync<TResult>(
         Expression<Func<TEntity, TResult>> selector,
         CancellationToken cancellationToken = default)
-        => _queryBuilder.SelectAsync(selector, cancellationToken);
+        => _queryBuilder.ToListAsync(selector, cancellationToken);
 
     public Task<bool> AnyAsync(CancellationToken cancellationToken = default)
         => _queryBuilder.AnyAsync(cancellationToken);

@@ -698,18 +698,18 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         return MappingService.Map<TDto>(entity);
     }
 
-    public override async Task<IReadOnlyList<TEntity>?> GetListAsync(CancellationToken cancellationToken = default)
+    public override async Task<IReadOnlyList<TEntity>> ToListAsync(CancellationToken cancellationToken = default)
     {
         // Same result as a query that matches no rows.
         if (IsEmptyPage)
-            return null;
+            return [];
 
         var result = await ExecuteAsync(
             static (query, ct) => query.ToListAsync(ct),
             cancellationToken).ConfigureAwait(false);
 
         if (result.Count == 0)
-            return null;
+            return result;
 
         // Extensions load external data and do not need the (already disposed) context.
         if (State.Extensions.Count > 0)
@@ -720,26 +720,26 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         return result;
     }
 
-    public override async Task<IReadOnlyList<TDto>?> GetListAsync<TDto>(CancellationToken cancellationToken = default)
+    public override async Task<IReadOnlyList<TDto>> ToListAsync<TDto>(CancellationToken cancellationToken = default)
         where TDto : default
     {
-        var entities = await GetListAsync(cancellationToken);
-        return MappingService.MapList<TDto>(entities);
+        var entities = await ToListAsync(cancellationToken);
+
+        // A custom IMappingService may still return null for an empty input, as its 1.1.x contract allowed.
+        return MappingService.MapList<TDto>(entities) ?? [];
     }
 
-    public override async Task<IReadOnlyList<TResult>?> SelectAsync<TResult>(
+    public override async Task<IReadOnlyList<TResult>> ToListAsync<TResult>(
         Expression<Func<TEntity, TResult>> selector,
         CancellationToken cancellationToken = default)
     {
         if (IsEmptyPage)
-            return null;
+            return [];
 
-        var result = await ExecuteAsync(
+        return await ExecuteAsync(
             (query, ct) => query.Select(selector).ToListAsync(ct),
             cancellationToken,
             selector).ConfigureAwait(false);
-
-        return result.Count == 0 ? null : result;
     }
 
     public override async Task<bool> AnyAsync(CancellationToken cancellationToken = default)

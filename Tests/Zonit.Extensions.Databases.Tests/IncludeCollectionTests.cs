@@ -16,9 +16,9 @@ public class IncludeCollectionTests
         var blogs = new BlogRepository<Blog>(BlogDatabase.CreateSeeded());
 
         // Lambda returns IEnumerable<Post> -> Include<TProperty>(Expression<Func<TEntity, IEnumerable<TProperty>?>>)
-        var result = await blogs.Include(b => b.Posts.Where(p => p.IsPublished)).GetListAsync();
+        var result = await blogs.Include(b => b.Posts.Where(p => p.IsPublished)).ToListAsync();
 
-        var blog = Assert.Single(result!);
+        var blog = Assert.Single(result);
         Assert.Equal("published", Assert.Single(blog.Posts).Title);
     }
 
@@ -37,9 +37,9 @@ public class IncludeCollectionTests
     {
         var blogs = new BlogRepository<Blog>(BlogDatabase.CreateSeeded());
 
-        var result = await blogs.Include<Post>(b => b.Posts).ThenInclude(p => p.Comments).GetListAsync();
+        var result = await blogs.Include<Post>(b => b.Posts).ThenInclude(p => p.Comments).ToListAsync();
 
-        var blog = Assert.Single(result!);
+        var blog = Assert.Single(result);
         Assert.Equal(2, blog.Posts.Count);
         Assert.Single(blog.Posts.Single(p => p.IsPublished).Comments);
         Assert.Empty(blog.Posts.Single(p => !p.IsPublished).Comments);
@@ -119,9 +119,9 @@ public class IncludeCollectionTests
     {
         var blogs = new BlogRepository<Blog>(BlogDatabase.CreateSeeded());
 
-        var result = await blogs.Include<IEnumerable<Post>>(b => b.Posts.Where(p => p.IsPublished)).GetListAsync();
+        var result = await blogs.Include<IEnumerable<Post>>(b => b.Posts.Where(p => p.IsPublished)).ToListAsync();
 
-        Assert.Single(Assert.Single(result!).Posts);
+        Assert.Single(Assert.Single(result).Posts);
     }
 
     [Fact]

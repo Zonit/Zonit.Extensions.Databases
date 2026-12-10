@@ -13,7 +13,7 @@ public interface ISkippedQuery<TEntity> : IExecutableQuery<TEntity>
     /// </summary>
     /// <param name="count">
     /// Number of records to take. Zero is allowed and gives an empty result, the same as a query that matches no rows
-    /// (for example <c>GetListAsync</c> returns <see langword="null"/> and <c>CountAsync</c> returns 0); the database is
+    /// (for example <c>ToListAsync</c> returns an empty list and <c>CountAsync</c> returns 0); the database is
     /// not queried.
     /// </param>
     /// <returns>Executable query.</returns>

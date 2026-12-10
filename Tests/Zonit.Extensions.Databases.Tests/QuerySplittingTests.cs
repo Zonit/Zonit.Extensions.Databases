@@ -90,9 +90,9 @@ public sealed class QuerySplittingTests : IDisposable
         var repository = new BlogRepository<Blog>(CreateFactory());
 
         var result = await repository.AsQuery()
-            .SelectAsync(b => new { b.Name, Titles = b.Posts.Select(p => p.Title).ToList() });
+            .ToListAsync(b => new { b.Name, Titles = b.Posts.Select(p => p.Title).ToList() });
 
-        Assert.Equal(2, Assert.Single(result!).Titles.Count);
+        Assert.Equal(2, Assert.Single(result).Titles.Count);
         Assert.Equal(2, _selects.Count);
     }
 
@@ -101,7 +101,7 @@ public sealed class QuerySplittingTests : IDisposable
     {
         var repository = new BlogRepository<Blog>(CreateFactory());
 
-        Assert.NotNull(await repository.AsQuery().GetListAsync());
+        Assert.NotNull(await repository.AsQuery().ToListAsync());
         Assert.Equal(1, _selects.Count);
     }
 
@@ -166,9 +166,9 @@ public sealed class QuerySplittingTests : IDisposable
         var failure = new ConcurrencyFailureInterceptor(failures: 1);
         var repository = new BlogRepository<Blog>(CreateFactory(interceptors: failure));
 
-        var blogs = await repository.AsQuery().Include(b => b.Posts).GetListAsync();
+        var blogs = await repository.AsQuery().Include(b => b.Posts).ToListAsync();
 
-        Assert.Equal(2, Assert.Single(blogs!).Posts.Count);
+        Assert.Equal(2, Assert.Single(blogs).Posts.Count);
         Assert.Equal(1, failure.Thrown);
         // Blogs + Posts (failed), then Blogs + Posts again.
         Assert.Equal(4, _selects.Count);

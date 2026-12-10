@@ -34,7 +34,7 @@ The package major tracks .NET and EF Core:
 
 - **Simplified Repository** - Single dependency constructor with `RepositoryContext<TContext>`
 - **Fluent Query API** - `Where`, `Include`, `ThenInclude`, `OrderBy`, `Skip`, `Take` and more
-- **Direct API on Repository** - No `AsQuery()` needed, just `repo.Where(...).GetListAsync()`
+- **Direct API on Repository** - No `AsQuery()` needed, just `repo.Where(...).ToListAsync()`
 - **Table Naming Convention** - `SetPrefix("Schema", "Prefix")` for automatic table configuration
 - **Extension Properties Convention** - Automatic in `DatabaseContextBase` (no manual call needed)
 - **Protected Context Access** - `CreateContextAsync()` and `ContextFactory` for custom queries
@@ -138,7 +138,7 @@ All query methods are available directly on the repository - no `AsQuery()` call
 ### Filter with Where
 
 ```csharp
-var blogs = await repo.Where(x => x.Title.Contains("C#")).GetListAsync();
+var blogs = await repo.Where(x => x.Title.Contains("C#")).ToListAsync();
 var firstBlog = await repo.Where(x => x.Title == "Hello").GetFirstAsync();
 ```
 
@@ -176,7 +176,7 @@ var blog = await repo
 var blogs = await repo
     .OrderByDescending(x => x.Created)
     .ThenBy(x => x.Title)
-    .GetListAsync();
+    .ToListAsync();
 ```
 
 ### Pagination
@@ -186,11 +186,24 @@ var page = await repo
     .OrderBy(x => x.Created)
     .Skip(20)
     .Take(10)
-    .GetListAsync();
+    .ToListAsync();
 ```
 
-`Take(0)` is valid and returns the same as a query that matches no rows (`GetListAsync` returns `null`,
+`Take(0)` is valid and returns the same as a query that matches no rows (`ToListAsync` returns an empty list,
 `CountAsync` returns `0`) without querying the database. A negative count throws `ArgumentOutOfRangeException`.
+
+### Lists Are Never Null
+
+`ToListAsync` returns an empty list, never `null`, when no rows match. It has three forms:
+
+```csharp
+IReadOnlyList<Blog> blogs = await repo.Where(x => x.IsPublished).ToListAsync();
+IReadOnlyList<BlogDto> dtos = await repo.AsQuery().ToListAsync<BlogDto>();          // mapped to a DTO
+var titles = await repo.OrderBy(x => x.Title).ToListAsync(x => new { x.Id, x.Title }); // projected in the database
+```
+
+They replace `GetListAsync`, `GetListAsync<TDto>` and `SelectAsync` of 1.1.x, which returned `null` for no rows (see
+*Upgrading to 11.0* below).
 
 ### Count and Exists
 
@@ -213,12 +226,12 @@ Choose per query:
 var blog = await repo.Include(x => x.Comments).AsSingleQuery().GetFirstAsync();
 
 // Split even when the context defaults to single queries
-var blogs = await repo.Include(x => x.Comments).AsSplitQuery().GetListAsync();
+var blogs = await repo.Include(x => x.Comments).AsSplitQuery().ToListAsync();
 ```
 
 Since EF Core 11 a split query throws `DbQueryConcurrencyException` when the rows change between its statements so
 that they can no longer be matched (EF Core 10 silently returned empty collections). The read methods (`GetAsync`,
-`GetFirstAsync`, `GetListAsync`, `SelectAsync`, `AnyAsync`, `CountAsync`) then run the query once more on a new
+`GetFirstAsync`, `ToListAsync`, `AnyAsync`, `CountAsync`) then run the query once more on a new
 context, as the [EF Core documentation](https://learn.microsoft.com/en-us/ef/core/what-is-new/ef-core-11.0/breaking-changes)
 recommends, and throw if it fails again. For a query that keeps failing on frequently changing data, use
 `AsSingleQuery()`.
@@ -228,8 +241,8 @@ recommends, and throw if it fails again. For a query that keeps failing on frequ
 `WhereFullText` (`CONTAINS`) and `WhereFreeText` (`FREETEXT`) filter by a full-text index:
 
 ```csharp
-var blogs = await repo.AsQuery().WhereFreeText(x => x.Content, "database tuning").GetListAsync();
-var exact = await repo.AsQuery().WhereFullText(x => x.Title, "\"query store\"").GetListAsync();
+var blogs = await repo.AsQuery().WhereFreeText(x => x.Content, "database tuning").ToListAsync();
+var exact = await repo.AsQuery().WhereFullText(x => x.Title, "\"query store\"").ToListAsync();
 ```
 
 Since EF Core 11 the full-text catalog and index are part of the model, so migrations create them (no raw SQL in a
@@ -290,7 +303,7 @@ var blogDto = await repo.GetByIdAsync<BlogDto>(blogId);
 var blog = await repo.Where(x => x.Title == "Hello").GetFirstAsync();
 
 // All
-var blogs = await repo.GetListAsync();
+var blogs = await repo.ToListAsync();
 ```
 
 ### Update
@@ -319,7 +332,7 @@ await repo.DeleteAsync(blogId, forceDelete: true);
 ### Bulk Update and Delete
 
 `UpdateRangeAsync` and `DeleteRangeAsync` affect the rows the query selects, ordering and paging included: the same
-rows `GetListAsync` returns.
+rows `ToListAsync` returns.
 
 ```csharp
 // Every matching row
@@ -379,9 +392,9 @@ disappear from every query on that context: the fluent API, `GetByIdAsync`, `Upd
 collections and your own EF Core queries.
 
 ```csharp
-var active  = await repo.GetListAsync();                         // not deleted
-var all     = await repo.AsQuery().WithDeleted().GetListAsync(); // deleted too
-var deleted = await repo.AsQuery().OnlyDeleted().GetListAsync(); // deleted only
+var active  = await repo.ToListAsync();                         // not deleted
+var all     = await repo.AsQuery().WithDeleted().ToListAsync(); // deleted too
+var deleted = await repo.AsQuery().OnlyDeleted().ToListAsync(); // deleted only
 
 // Purge rows soft-deleted more than 30 days ago
 var cutoff = DateTimeOffset.UtcNow.AddDays(-30);
@@ -397,7 +410,7 @@ soft-deleted rows too. Your other query filters keep applying.
 
 | Method | Soft-deleted rows |
 |--------|-------------------|
-| Reads (`GetListAsync`, `GetFirstAsync`, `SelectAsync`, `CountAsync`, `AnyAsync`, `GetByIdAsync`), `UpdateAsync(id, ...)` | Hidden; the fluent reads take `WithDeleted()` / `OnlyDeleted()` |
+| Reads (`ToListAsync`, `GetFirstAsync`, `CountAsync`, `AnyAsync`, `GetByIdAsync`), `UpdateAsync(id, ...)` | Hidden; the fluent reads take `WithDeleted()` / `OnlyDeleted()` |
 | `UpdateRangeAsync` | Same as the fluent reads |
 | `RestoreAsync` | Found and restored |
 | `DeleteAsync(id, forceDelete: true)` | Found and removed |
@@ -712,6 +725,19 @@ Startup migrations publish metrics and traces under the name of the assembly tha
 
 Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10.0`.
 
+- **Lists are never `null`: `GetListAsync` and `SelectAsync` are replaced by `ToListAsync`.** In 1.1.x they returned
+  `null` when no rows matched. Changing only their return type would have kept `?? []` and `is null` checks compiling
+  with a changed meaning, so the old names are now compile errors (`CS0619`) that name the replacement:
+
+  | 1.1.x | 11.0 |
+  |-------|------|
+  | `GetListAsync()` (query and repository) | `ToListAsync()` |
+  | `GetListAsync<TDto>()` | `ToListAsync<TDto>()` |
+  | `SelectAsync(x => ...)` | `ToListAsync(x => ...)` |
+
+  The result is an empty list when no rows match: remove `?? []`, `?? new List<T>()` and `is null` / `!= null` checks
+  on it, and replace "not found" branches with `Count == 0`. A library compiled against 1.1.x still binds to the old
+  methods, which now return an empty list.
 - **Startup migrations** work as in 1.1.4 (see [Upgrading from 1.1.3](#upgrading-from-113) when coming from
   an older 1.1.x): `Gated` is the default, and the obsolete `MigrationOptions.UseBackgroundMigration` and
   `AddDbMigrationSqlServer<TContext>(bool)` are removed; set `Mode` instead (`true` was `MigrationMode.Background`,
@@ -757,7 +783,7 @@ EF Core 11 changes that concern your own code rather than this library (see the
 
 11.0 includes the 1.1.5 changes:
 
-- **Bulk operations honour ordering and paging.** `DeleteRangeAsync` and `UpdateRangeAsync` affect the rows `GetListAsync` would return; up to 1.1.4 they ignored `OrderBy`, `Skip` and `Take` and affected every matching row. See [Bulk Update and Delete](#bulk-update-and-delete).
+- **Bulk operations honour ordering and paging.** `DeleteRangeAsync` and `UpdateRangeAsync` affect the rows a read of the same query would return; up to 1.1.4 they ignored `OrderBy`, `Skip` and `Take` and affected every matching row. See [Bulk Update and Delete](#bulk-update-and-delete).
 - **Real navigations are no longer ignored.** `IgnoreExtensionProperties` keeps an `X` + `XId` pair whose type the app maps (a `DbSet`, explicit configuration, an owned type). If your model has one, EF Core reports pending model changes: add a migration for the new foreign key, or keep the old mapping with `[NotMapped]`. See [Entity Model](#2-entity-model-no-notmapped-needed).
 - **No registration-time failure.** A missing `Database` section throws `DatabaseException` when the host starts (or at the first database use) instead of inside `AddDbSqlServer`, and no second service provider is built.
 - **EF Core command logs follow your logging configuration.** The Release build no longer forces `Microsoft.EntityFrameworkCore.Database.Command` to `Warning`. To keep the old quiet logs, set that category to `Warning` under `Logging:LogLevel`. See [Logging](#logging).

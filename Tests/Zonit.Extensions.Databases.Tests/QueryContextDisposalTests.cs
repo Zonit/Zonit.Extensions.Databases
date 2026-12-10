@@ -23,11 +23,11 @@ public class QueryContextDisposalTests
             ("GetAsync<TDto>", () => blogs.Where(b => b.Name == "blog").GetAsync<Blog>()),
             ("GetFirstAsync", () => blogs.GetFirstAsync()),
             ("GetFirstAsync<TDto>", () => blogs.AsQuery().GetFirstAsync<Blog>()),
-            ("GetListAsync", () => blogs.GetListAsync()),
-            ("GetListAsync<TDto>", () => blogs.AsQuery().GetListAsync<Blog>()),
-            ("GetListAsync (Include, paged)", () => blogs.Include(b => b.Posts).OrderBy(b => b.Name).Skip(0).Take(5).GetListAsync()),
-            ("GetListAsync (no rows)", () => blogs.Where(b => b.Name == "missing").GetListAsync()),
-            ("SelectAsync", () => blogs.AsQuery().SelectAsync(b => b.Name)),
+            ("ToListAsync", () => blogs.ToListAsync()),
+            ("ToListAsync<TDto>", () => blogs.AsQuery().ToListAsync<Blog>()),
+            ("ToListAsync (Include, paged)", () => blogs.Include(b => b.Posts).OrderBy(b => b.Name).Skip(0).Take(5).ToListAsync()),
+            ("ToListAsync (no rows)", () => blogs.Where(b => b.Name == "missing").ToListAsync()),
+            ("ToListAsync (projection)", () => blogs.AsQuery().ToListAsync(b => b.Name)),
             ("AnyAsync", () => blogs.AnyAsync()),
             ("CountAsync", () => blogs.CountAsync()),
             ("UpdateRangeAsync", () => blogs.Where(b => b.Name == "blog").UpdateRangeAsync(b => b.Name = "blog")),
@@ -66,10 +66,10 @@ public class QueryContextDisposalTests
         var notes = new SqlServerRepository<Note, CountingDbContext>(factory, services.BuildServiceProvider());
 
         var single = await notes.Extension(n => n.Editor).GetFirstAsync();
-        var list = await notes.Extension(n => n.Editor).GetListAsync();
+        var list = await notes.Extension(n => n.Editor).ToListAsync();
 
         Assert.Equal("loaded", single!.Editor?.Name);
-        Assert.Equal("loaded", Assert.Single(list!).Editor?.Name);
+        Assert.Equal("loaded", Assert.Single(list).Editor?.Name);
         Assert.Equal(2, factory.Created.Count);
         Assert.All(factory.Created, c => Assert.True(c.IsDisposed));
     }
@@ -82,7 +82,7 @@ public class QueryContextDisposalTests
 
         for (var i = 0; i < 5; i++)
         {
-            await blogs.GetListAsync();
+            await blogs.ToListAsync();
             await blogs.CountAsync();
         }
 

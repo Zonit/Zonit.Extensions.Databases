@@ -170,9 +170,9 @@ public sealed class SoftDeleteFilterTests : IDisposable
         var (alive, deleted, _) = await SeedNotesAsync(factory);
         var repository = Repository<Note, SoftDeleteContext>(factory);
 
-        var list = await repository.GetListAsync();
+        var list = await repository.ToListAsync();
 
-        Assert.Equal(alive.Id, Assert.Single(list!).Id);
+        Assert.Equal(alive.Id, Assert.Single(list).Id);
         Assert.Equal(1, await repository.CountAsync());
         Assert.False(await repository.Where(n => n.Id == deleted.Id).AnyAsync());
         Assert.Null(await repository.GetByIdAsync(deleted.Id));
@@ -187,7 +187,7 @@ public sealed class SoftDeleteFilterTests : IDisposable
         var repository = Repository<Note, SoftDeleteContext>(factory);
 
         Assert.Equal(2, await repository.AsQuery().WithDeleted().CountAsync());
-        Assert.Equal(2, (await repository.AsQuery().WithDeleted().GetListAsync())!.Count);
+        Assert.Equal(2, (await repository.AsQuery().WithDeleted().ToListAsync()).Count);
     }
 
     [Fact]
@@ -197,9 +197,9 @@ public sealed class SoftDeleteFilterTests : IDisposable
         var (_, deleted, _) = await SeedNotesAsync(factory);
         var repository = Repository<Note, SoftDeleteContext>(factory);
 
-        var list = await repository.AsQuery().OnlyDeleted().GetListAsync();
+        var list = await repository.AsQuery().OnlyDeleted().ToListAsync();
 
-        Assert.Equal(deleted.Id, Assert.Single(list!).Id);
+        Assert.Equal(deleted.Id, Assert.Single(list).Id);
     }
 
     [Fact]
@@ -401,7 +401,7 @@ public sealed class SoftDeleteFilterTests : IDisposable
 
         var repository = Repository<LegacyNote, SoftDeleteContext>(factory);
 
-        Assert.Equal("shown", Assert.Single((await repository.GetListAsync())!).Text);
+        Assert.Equal("shown", Assert.Single(await repository.ToListAsync()).Text);
     }
 
     [Fact]

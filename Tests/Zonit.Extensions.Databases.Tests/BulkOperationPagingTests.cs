@@ -8,7 +8,7 @@ namespace Zonit.Extensions.Databases.Tests;
 
 /// <summary>
 /// <c>DeleteRangeAsync</c> and <c>UpdateRangeAsync</c> affect the rows the query selects, ordering and paging included:
-/// the same rows <c>GetListAsync</c> returns. Before 1.1.5 they ignored <c>OrderBy</c>, <c>Skip</c> and <c>Take</c>
+/// the same rows <c>ToListAsync</c> returns. Before 1.1.5 they ignored <c>OrderBy</c>, <c>Skip</c> and <c>Take</c>
 /// and affected every row matching the filter. SQLite, because the InMemory provider cannot run <c>ExecuteDelete</c>.
 /// </summary>
 public sealed class BulkOperationPagingTests : IDisposable
@@ -76,7 +76,7 @@ public sealed class BulkOperationPagingTests : IDisposable
     {
         var query = _repository.Where(e => e.Name != "item05").OrderByDescending(e => e.Name).Skip(1).Take(4);
 
-        var page = (await query.GetListAsync())!.Select(e => e.Name).ToList();
+        var page = (await query.ToListAsync()).Select(e => e.Name).ToList();
         var deleted = await query.DeleteRangeAsync();
 
         Assert.Equal(["item09", "item08", "item07", "item06"], page);
