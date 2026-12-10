@@ -218,6 +218,25 @@ await repo.DeleteAsync(blog);
 await repo.DeleteAsync(blogId, forceDelete: true);
 ```
 
+### Bulk Update and Delete
+
+`UpdateRangeAsync` and `DeleteRangeAsync` affect the rows the query selects, ordering and paging included: the same
+rows `GetListAsync` returns.
+
+```csharp
+// Every matching row
+await repo.Where(x => x.Created < cutoff).DeleteRangeAsync();
+
+// Keep the 100 newest blogs, delete the rest
+await repo.OrderByDescending(x => x.Created).Skip(100).DeleteRangeAsync();
+
+// The 50 oldest drafts
+await repo.Where(x => x.IsDraft).OrderBy(x => x.Created).Take(50).UpdateRangeAsync(x => x.IsArchived = true);
+```
+
+Paging without an ordering selects an arbitrary page, as in reads. Up to 1.1.4 `OrderBy`, `Skip` and `Take` were
+ignored here and every row matching the filter was affected.
+
 ### Soft Delete with ISoftDeletable
 
 Implement `ISoftDeletable` interface for automatic soft delete behavior:

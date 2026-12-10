@@ -91,17 +91,27 @@ public interface IExecutableQuery<TEntity> where TEntity : class
     // === BULK OPERATIONS ===
 
     /// <summary>
-    /// Updates all entities matching the query.
+    /// Updates the entities the query selects: those matching the filter, after the ordering and the paging
+    /// (<c>OrderBy</c>, <c>Skip</c>, <c>Take</c>), the same rows <see cref="GetListAsync(CancellationToken)"/> returns.
     /// </summary>
+    /// <remarks>
+    /// Paging without an ordering selects an arbitrary page, as in reads: order the query to choose the rows.
+    /// Up to 1.1.4 the ordering and the paging were ignored and every entity matching the filter was updated.
+    /// </remarks>
     /// <param name="updateAction">Action to apply to each entity.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Number of updated entities, or null if none.</returns>
     Task<int?> UpdateRangeAsync(Action<TEntity> updateAction, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Deletes all entities matching the query.
+    /// Deletes the entities the query selects: those matching the filter, after the ordering and the paging
+    /// (<c>OrderBy</c>, <c>Skip</c>, <c>Take</c>), the same rows <see cref="GetListAsync(CancellationToken)"/> returns.
     /// Uses EF Core ExecuteDeleteAsync for bulk delete.
     /// </summary>
+    /// <remarks>
+    /// Paging without an ordering selects an arbitrary page, as in reads: order the query to choose the rows.
+    /// Up to 1.1.4 the ordering and the paging were ignored and every entity matching the filter was deleted.
+    /// </remarks>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Number of deleted entities.</returns>
     Task<int> DeleteRangeAsync(CancellationToken cancellationToken = default);

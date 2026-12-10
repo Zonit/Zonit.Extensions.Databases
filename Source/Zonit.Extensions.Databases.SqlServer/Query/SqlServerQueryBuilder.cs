@@ -131,6 +131,29 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         }
 
         // Apply pagination
+        return ApplyPaging(query);
+    }
+
+    /// <summary>
+    /// Builds the query that <c>UpdateRangeAsync</c> and <c>DeleteRangeAsync</c> affect: the filter, the ordering and
+    /// the paging of the state, so the rows are the ones a read of the same query returns. Includes and the projection
+    /// do not change which rows are selected, so they are left out.
+    /// </summary>
+    private IQueryable<TEntity> BuildBulkQuery(IQueryable<TEntity> query)
+    {
+        if (State.Filter is not null)
+        {
+            query = query.Where(State.Filter);
+        }
+
+        return ApplyPaging(ApplyOrderings(query));
+    }
+
+    /// <summary>
+    /// Applies <c>Skip</c> and <c>Take</c> of the state.
+    /// </summary>
+    private IQueryable<TEntity> ApplyPaging(IQueryable<TEntity> query)
+    {
         if (State.Skip.HasValue)
         {
             query = query.Skip(State.Skip.Value);
@@ -580,12 +603,8 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
-        var query = context.Set<TEntity>().AsSplitQuery();
-
-        if (State.Filter is not null)
-        {
-            query = query.Where(State.Filter);
-        }
+        // Ordering and paging apply, as in reads: only the selected page is updated.
+        var query = BuildBulkQuery(context.Set<TEntity>().AsSplitQuery());
 
         var entities = await query.ToListAsync(cancellationToken).ConfigureAwait(false);
 
@@ -607,14 +626,10 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
-        var query = context.Set<TEntity>().AsQueryable();
+        // Ordering and paging apply, as in reads: only the selected page is deleted. EF Core translates a paged
+        // ExecuteDelete by selecting the page's keys in a subquery.
+        var query = BuildBulkQuery(context.Set<TEntity>());
 
-        if (State.Filter is not null)
-        {
-            query = query.Where(State.Filter);
-        }
-
-        // Use EF Core 7+ ExecuteDeleteAsync for bulk delete
         return await query.ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
     }
 }
