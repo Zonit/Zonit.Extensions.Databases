@@ -223,6 +223,47 @@ context, as the [EF Core documentation](https://learn.microsoft.com/en-us/ef/cor
 recommends, and throw if it fails again. For a query that keeps failing on frequently changing data, use
 `AsSingleQuery()`.
 
+### Full-Text Search (SQL Server)
+
+`WhereFullText` (`CONTAINS`) and `WhereFreeText` (`FREETEXT`) filter by a full-text index:
+
+```csharp
+var blogs = await repo.AsQuery().WhereFreeText(x => x.Content, "database tuning").GetListAsync();
+var exact = await repo.AsQuery().WhereFullText(x => x.Title, "\"query store\"").GetListAsync();
+```
+
+Since EF Core 11 the full-text catalog and index are part of the model, so migrations create them (no raw SQL in a
+migration):
+
+```csharp
+protected override void OnModelCreating(ModelBuilder modelBuilder)
+{
+    modelBuilder.HasFullTextCatalog("ftCatalog").IsDefault(true);
+
+    modelBuilder.Entity<Blog>()
+        .HasFullTextIndex(b => new { b.Title, b.Content })
+        .UseKeyIndex("PK_Blogs") // required: a unique, single-column, non-nullable index, usually the primary key
+        .UseLanguage("Content", "English");
+
+    base.OnModelCreating(modelBuilder);
+}
+```
+
+For results ranked by relevance, use EF Core's `FreeTextTable` / `ContainsTable` in a repository method. They return the
+key and rank of each match:
+
+```csharp
+await using var context = await CreateContextAsync();
+var ranked = await context.Blogs
+    .FreeTextTable<Blog, Guid>("database tuning", topN: 20)
+    .Join(context.Blogs, r => r.Key, b => b.Id, (r, b) => new { Blog = b, r.Rank })
+    .OrderByDescending(x => x.Rank)
+    .ToListAsync();
+```
+
+See [Full-text search](https://learn.microsoft.com/en-us/ef/core/providers/sql-server/full-text-search) in the EF Core
+documentation.
+
 
 ## :gear: CRUD Operations
 
