@@ -495,5 +495,20 @@ If the host uses ASP.NET Core health checks (`builder.Services.AddHealthChecks()
 - Code that finds the library's `MigrationEvent<TContext>` hosted services by type name, to migrate before startup, finds them only in `Background` mode. In `Gated` mode it finds nothing and no longer holds up startup; the gate keeps the app off the old schema instead.
 
 
+## :arrow_up: Upgrading to 1.1.5
+
+1.1.5 is a patch release. These changes can affect an existing app:
+
+- **Bulk operations honour ordering and paging.** `DeleteRangeAsync` and `UpdateRangeAsync` affect the rows `GetListAsync` would return; up to 1.1.4 they ignored `OrderBy`, `Skip` and `Take` and affected every matching row. See [Bulk Update and Delete](#bulk-update-and-delete).
+- **Real navigations are no longer ignored.** `IgnoreExtensionProperties` keeps an `X` + `XId` pair whose type the app maps (a `DbSet`, explicit configuration, an owned type). If your model has one, EF Core reports pending model changes: add a migration for the new foreign key, or keep the old mapping with `[NotMapped]`. See [Entity Model](#2-entity-model-no-notmapped-needed).
+- **No registration-time failure.** A missing `Database` section throws `DatabaseException` when the host starts (or at the first database use) instead of inside `AddDbSqlServer`, and no second service provider is built.
+- **EF Core command logs follow your logging configuration.** The Release build no longer forces `Microsoft.EntityFrameworkCore.Database.Command` to `Warning`. To keep the old quiet logs, set that category to `Warning` under `Logging:LogLevel`. See [Logging](#logging).
+- **`Url` reads relative URLs.** A stored relative URL reads back as stored instead of failing the query; a value that does not parse reads as `Url.Empty`.
+- **Security (net10.0):** the SqlServer package depends on `System.Security.Cryptography.Pkcs` 10.0.16; SqlClient's own 9.0.4 has GHSA-846f-f764-76mx (high) and GHSA-2fmv-rv2c-59x7.
+- **net10.0:** depends on `Zonit.Extensions` 10.0.0-preview.29 and maps `Percent` (`decimal(18,4)`), `Slug` (`varchar(120)`) and `UserAgent` (`varchar(512)`). A property switched to one of these types keeps an existing column through explicit configuration. See Value Objects Support above.
+
+net8.0 and net9.0 still depend on `Zonit.Extensions` 0.2.12.
+
+
 ## :information_source: For more examples
 See the `Example` project included in the repository.
