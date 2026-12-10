@@ -348,6 +348,10 @@ await repo.Where(x => x.IsDraft).OrderBy(x => x.Created).Take(50).UpdateRangeAsy
 Paging without an ordering selects an arbitrary page, as in reads. Up to 1.1.4 `OrderBy`, `Skip` and `Take` were
 ignored here and every row matching the filter was affected.
 
+`UpdateRangeAsync` loads the selected rows, runs the action on each and saves through the change tracker: only the
+columns the action changes are written, only for the rows it changes, and the result is the number of rows changed
+(`null` when none). `DeleteRangeAsync` runs one `DELETE` in the database without loading the rows.
+
 ### Soft Delete with ISoftDeletable
 
 Implement `ISoftDeletable` interface for automatic soft delete behavior:
@@ -757,6 +761,9 @@ Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10
   or `EnableSoftDeleteFilter => false` to keep the old behavior.
 - `RestoreAsync` throws `InvalidOperationException` for an entity that does not implement `ISoftDeletable` before it
   queries, and no longer ignores your other query filters.
+- **`UpdateRangeAsync` writes only what the action changed.** In 1.1.x it marked every column of every selected row
+  modified, so a concurrent change to another column was overwritten, and its count included rows the action left
+  unchanged. It now writes only the changed columns of the changed rows and counts only those.
 - **Value-object configuration**: `DatabaseContextBase` used to overwrite your own `HasMaxLength`/`HasPrecision` on a
   value-object property; it now applies, so the next migration may change those columns.
 - **Split queries**: only queries that load a collection are split, and the context's `UseQuerySplittingBehavior` is

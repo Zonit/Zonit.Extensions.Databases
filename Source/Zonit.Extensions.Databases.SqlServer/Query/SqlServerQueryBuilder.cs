@@ -771,15 +771,16 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
         // Same rows as a read: soft-deleted ones only with WithDeleted()/OnlyDeleted(), and ordering and paging apply,
-        // so only the selected page is updated.
-        var query = BuildBulkQuery(ApplySoftDelete(context.Set<TEntity>()));
+        // so only the selected page is updated. Tracked whatever the context's default tracking behavior is: the change
+        // tracker then writes only the columns the action changed, and only the rows it changed, so a concurrent change
+        // to another column is kept and the count is the number of rows actually updated.
+        var query = BuildBulkQuery(ApplySoftDelete(context.Set<TEntity>())).AsTracking();
 
         var entities = await query.ToListAsync(cancellationToken).ConfigureAwait(false);
 
         foreach (var entity in entities)
         {
             updateAction(entity);
-            context.Entry(entity).State = EntityState.Modified;
         }
 
         var count = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

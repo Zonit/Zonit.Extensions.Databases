@@ -123,10 +123,13 @@ public interface IExecutableQuery<TEntity> where TEntity : class
     /// Paging without an ordering selects an arbitrary page, as in reads: order the query to choose the rows.
     /// Up to 1.1.4 the ordering and the paging were ignored and every entity matching the filter was updated.
     /// Soft-deleted rows are updated only with <c>WithDeleted()</c>/<c>OnlyDeleted()</c>, as for reads.
+    /// The rows are loaded and change-tracked: only the columns <paramref name="updateAction"/> changes are written, and
+    /// only for the rows it changes. Up to 1.1.x every column of every selected row was written, which overwrote
+    /// concurrent changes to other columns.
     /// </remarks>
     /// <param name="updateAction">Action to apply to each entity.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Number of updated entities, or null if none.</returns>
+    /// <returns>Number of rows the action changed, or null if none.</returns>
     Task<int?> UpdateRangeAsync(Action<TEntity> updateAction, CancellationToken cancellationToken = default);
 
     /// <summary>
