@@ -317,6 +317,12 @@ blog.Title = "New Title";
 await repo.UpdateAsync(blog);
 ```
 
+- `UpdateAsync(id, action)` loads the row and writes only the columns the action changed, so a concurrent change to
+  another column is kept. Prefer it for changing a few properties.
+- `UpdateAsync(entity)` writes every column of that row, with the values the object has now, and its owned types (a new
+  item of an owned collection is inserted). Entities it references, such as a loaded `Include`, are neither written nor
+  attached: save them with their own repository.
+
 ### Delete
 
 ```csharp
@@ -328,6 +334,10 @@ await repo.DeleteAsync(blog);
 // Force hard delete (permanently remove even if ISoftDeletable)
 await repo.DeleteAsync(blogId, forceDelete: true);
 ```
+
+A soft delete writes only `DeletedAt` and what `OnSoftDelete` changes. A hard delete removes the row and its owned
+types; rows that reference it follow the database's delete rule (cascade, set null, or an error for a restricted
+relationship), whether or not they were loaded with `Include`.
 
 ### Bulk Update and Delete
 
@@ -815,6 +825,16 @@ Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10
   `Zonit.Extensions.Databases.Accessors` namespace with its source generators, which were never packed.
   `DbContextFactoryAdapter<TContext>` and `SqlServerQueryBuilder<TEntity>` are internal; `QueryBuilderBase`,
   `QueryState`, `IncludeInfo` and `OrderingInfo` are infrastructure for provider packages, hidden from IntelliSense.
+- **Edits and deletes no longer attach the loaded graph** (#4). `UpdateAsync(entity)` and `DeleteAsync(entity)` attached
+  every entity reachable from the one given, so a graph read with `Include` that held one related row twice (a no-tracking
+  read materializes it once per reference) threw "another instance with the same key value is already being tracked",
+  and an update wrote the related rows back with the values they were read with. Now only the given row and its owned
+  types are written. If you relied on `UpdateAsync(parent)` to insert or update children, save them through their own
+  repository. A hard `DeleteAsync(entity)` no longer deletes or detaches loaded children itself: the database's delete
+  rule decides, so a relationship configured `Restrict` or `ClientSetNull` now fails instead of nulling the loaded rows.
+- **Edits write only what changed**: `UpdateAsync(id, action)`, soft deletes and `RestoreAsync` used to mark every
+  column modified, which overwrote a concurrent change to another column. They also work on a context that defaults to
+  no tracking; on one, `UpsertAsync` of an existing row used to save nothing.
 - **Each context can have its own connection**: `Database:Contexts:{ContextTypeName}` overrides the shared `Database`
   settings for that context, and a new `AddDbSqlServer` overload gives the whole `DbContextOptionsBuilder` (see
   *Connection Settings*). Nothing changes for applications with one database.

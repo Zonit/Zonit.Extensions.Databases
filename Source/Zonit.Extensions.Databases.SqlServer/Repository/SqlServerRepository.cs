@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
@@ -152,7 +153,9 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
-        context.Set<TEntity>().Update(entity);
+        // Only this row: Set.Update attached the whole loaded graph, which threw when the graph held two copies of one
+        // related row and overwrote related rows with the values they had when they were read.
+        TrackWithOwned(context, entity, EntityState.Modified);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         return entity;
@@ -170,8 +173,12 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
         if (entity is null)
             return null;
 
+        // Find does not track when the context defaults to no tracking.
+        if (context.Entry(entity).State == EntityState.Detached)
+            TrackWithOwned(context, entity, EntityState.Unchanged);
+
+        // Change tracking writes only the columns the action changed.
         updateAction(entity);
-        context.Entry(entity).State = EntityState.Modified;
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         return entity;
@@ -189,8 +196,12 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
         if (entity is null)
             return null;
 
+        // Find does not track when the context defaults to no tracking.
+        if (context.Entry(entity).State == EntityState.Detached)
+            TrackWithOwned(context, entity, EntityState.Unchanged);
+
+        // Change tracking writes only the columns the action changed.
         updateAction(entity);
-        context.Entry(entity).State = EntityState.Modified;
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         return entity;
@@ -241,15 +252,18 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
         // Soft delete if entity supports it and forceDelete is false
         if (!forceDelete && entity is ISoftDeletable softDeletable)
         {
+            // Tracked as it was given, so the update writes only what deleting changes (DeletedAt and the changes of
+            // OnSoftDelete), not every column with the values it had when it was read.
+            TrackWithOwned(context, entity, EntityState.Unchanged);
             softDeletable.DeletedAt = DateTimeOffset.UtcNow;
             softDeletable.OnSoftDelete();
-            context.Entry(entity).State = EntityState.Modified;
             var softAffected = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             return softAffected > 0;
         }
 
-        // Hard delete
-        context.Set<TEntity>().Remove(entity);
+        // Hard delete of this row only; the database's delete rules handle the rows that reference it. Set.Remove
+        // attached the whole loaded graph, which threw when it held two copies of one related row.
+        TrackWithOwned(context, entity, EntityState.Deleted);
         var affected = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         return affected > 0;
@@ -290,7 +304,6 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
 
             softDeletable.DeletedAt = DateTimeOffset.UtcNow;
             softDeletable.OnSoftDelete();
-            context.Entry(entity).State = EntityState.Modified;
             var softAffected = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             return softAffected > 0;
         }
@@ -334,11 +347,37 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
             return false; // Not found or not deleted
 
         softDeletable.DeletedAt = null;
-        context.Entry(entity).State = EntityState.Modified;
 
         var affected = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         return affected > 0;
+    }
+
+    /// <summary>
+    /// Starts tracking a detached entity in <paramref name="state"/>, with the owned entities stored with it, and
+    /// nothing else it references: related rows in a loaded graph are neither attached nor written.
+    /// </summary>
+    /// <remarks>
+    /// A no-tracking read materializes a related row once per reference, so a graph can hold two objects with one key;
+    /// attaching the graph (<c>Update</c>, <c>Remove</c>) then throws "another instance with the same key value is
+    /// already being tracked". An owned entity without a key value yet (a new item of an owned collection) is added, as
+    /// <c>Update</c> does.
+    /// </remarks>
+    private static void TrackWithOwned(DbContext context, TEntity entity, EntityState state)
+    {
+        context.ChangeTracker.TrackGraph(entity, node =>
+        {
+            var isRoot = node.SourceEntry is null;
+            var isOwned = node.InboundNavigation is INavigation { IsOnDependent: false, ForeignKey.IsOwnership: true };
+
+            // A node left untracked is not traversed further.
+            if (!isRoot && !isOwned)
+                return;
+
+            node.Entry.State = isRoot || node.Entry.IsKeySet
+                ? state
+                : state == EntityState.Deleted ? EntityState.Detached : EntityState.Added;
+        });
     }
 
     /// <summary>
@@ -392,8 +431,10 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
             body = body is null ? equal : Expression.AndAlso(body, equal);
         }
 
+        // Tracked even when the context defaults to no tracking: the callers change the row and save it.
         return context.Set<TEntity>()
             .IgnoreQueryFilters([SoftDeleteQueryFilter.Name])
+            .AsTracking()
             .FirstOrDefaultAsync(Expression.Lambda<Func<TEntity, bool>>(body!, entity), cancellationToken);
     }
 

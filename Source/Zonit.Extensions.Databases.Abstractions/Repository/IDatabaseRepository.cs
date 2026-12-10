@@ -85,8 +85,14 @@ public interface IDatabaseRepository<TEntity> where TEntity : class
     // === UPDATE ===
 
     /// <summary>
-    /// Updates an existing entity.
+    /// Updates an existing entity: every column of its row, with the values it has now.
     /// </summary>
+    /// <remarks>
+    /// Only this row and its owned types are written (a new item of an owned collection is inserted). Entities it
+    /// references, such as a loaded <c>Include</c>, are neither written nor attached, so a graph that holds two copies
+    /// of one related row saves too. Before 11.0 the whole graph was attached and written. To change some columns
+    /// without overwriting the others, use <see cref="UpdateAsync(Guid, Action{TEntity}, CancellationToken)"/>.
+    /// </remarks>
     /// <param name="entity">The entity to update.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The updated entity.</returns>
@@ -95,6 +101,10 @@ public interface IDatabaseRepository<TEntity> where TEntity : class
     /// <summary>
     /// Updates an entity by its integer ID using an update action.
     /// </summary>
+    /// <remarks>
+    /// Loads the row, runs the action and writes only the columns the action changed, so a concurrent change to
+    /// another column is kept. A soft-deleted row is not found.
+    /// </remarks>
     /// <param name="id">The entity ID.</param>
     /// <param name="updateAction">Action to apply updates.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -104,6 +114,10 @@ public interface IDatabaseRepository<TEntity> where TEntity : class
     /// <summary>
     /// Updates an entity by its GUID ID using an update action.
     /// </summary>
+    /// <remarks>
+    /// Loads the row, runs the action and writes only the columns the action changed, so a concurrent change to
+    /// another column is kept. A soft-deleted row is not found.
+    /// </remarks>
     /// <param name="id">The entity ID.</param>
     /// <param name="updateAction">Action to apply updates.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -129,6 +143,12 @@ public interface IDatabaseRepository<TEntity> where TEntity : class
     /// Deletes an entity. If the entity implements <see cref="ISoftDeletable"/> and <paramref name="forceDelete"/> is false,
     /// performs a soft delete (sets DeletedAt and calls OnSoftDelete). Otherwise, permanently removes the entity.
     /// </summary>
+    /// <remarks>
+    /// A soft delete writes only what deleting changes (DeletedAt and what <c>OnSoftDelete</c> changes in the entity or
+    /// its owned types), not every column with the values the entity was read with. A hard delete removes this row and
+    /// its owned types; rows that reference it follow the database's delete rule (cascade, set null or an error).
+    /// Entities it references are not attached, so a loaded graph that holds two copies of one row deletes too.
+    /// </remarks>
     /// <param name="entity">The entity to delete.</param>
     /// <param name="forceDelete">If true, permanently deletes even if entity supports soft delete. Default is false.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
