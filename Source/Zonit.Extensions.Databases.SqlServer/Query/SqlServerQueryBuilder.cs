@@ -87,12 +87,27 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     }
 
     /// <summary>
-    /// Builds and executes a query.
+    /// Creates a context, runs <paramref name="execute"/> on the query built from the state and disposes the context.
     /// </summary>
-    private async Task<IQueryable<TEntity>> BuildQueryAsync(CancellationToken cancellationToken)
+    /// <remarks>
+    /// <paramref name="execute"/> must materialize the result (ToListAsync, FirstOrDefaultAsync, CountAsync, ...):
+    /// the context is disposed as soon as it completes. Work that does not need the context, such as applying
+    /// extensions, runs afterwards.
+    /// </remarks>
+    private async Task<TResult> ExecuteAsync<TResult>(
+        Func<IQueryable<TEntity>, CancellationToken, Task<TResult>> execute,
+        CancellationToken cancellationToken)
     {
-        var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
+        return await execute(BuildQuery(context), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Builds the query on the given context. The caller owns the context.
+    /// </summary>
+    private IQueryable<TEntity> BuildQuery(DbContext context)
+    {
         IQueryable<TEntity> query = context.Set<TEntity>()
             .AsSplitQuery()
             .AsNoTracking();
@@ -474,9 +489,11 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         if (IsEmptyPage)
             return null;
 
-        var query = await BuildQueryAsync(cancellationToken);
-        var result = await query.FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        var result = await ExecuteAsync(
+            static (query, ct) => query.FirstOrDefaultAsync(ct),
+            cancellationToken).ConfigureAwait(false);
 
+        // Extensions load external data and do not need the (already disposed) context.
         if (result is not null && State.Extensions.Count > 0)
         {
             result = await ApplyExtensionsAsync(result, cancellationToken);
@@ -498,12 +515,14 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         if (IsEmptyPage)
             return null;
 
-        var query = await BuildQueryAsync(cancellationToken);
-        var result = await query.ToListAsync(cancellationToken).ConfigureAwait(false);
+        var result = await ExecuteAsync(
+            static (query, ct) => query.ToListAsync(ct),
+            cancellationToken).ConfigureAwait(false);
 
         if (result.Count == 0)
             return null;
 
+        // Extensions load external data and do not need the (already disposed) context.
         if (State.Extensions.Count > 0)
         {
             result = await ApplyExtensionsAsync(result, cancellationToken);
@@ -526,8 +545,10 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         if (IsEmptyPage)
             return null;
 
-        var query = await BuildQueryAsync(cancellationToken);
-        var result = await query.Select(selector).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var result = await ExecuteAsync(
+            (query, ct) => query.Select(selector).ToListAsync(ct),
+            cancellationToken).ConfigureAwait(false);
+
         return result.Count == 0 ? null : result;
     }
 
@@ -536,8 +557,9 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         if (IsEmptyPage)
             return false;
 
-        var query = await BuildQueryAsync(cancellationToken);
-        return await query.AnyAsync(cancellationToken).ConfigureAwait(false);
+        return await ExecuteAsync(
+            static (query, ct) => query.AnyAsync(ct),
+            cancellationToken).ConfigureAwait(false);
     }
 
     public override async Task<int> CountAsync(CancellationToken cancellationToken = default)
@@ -545,8 +567,9 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         if (IsEmptyPage)
             return 0;
 
-        var query = await BuildQueryAsync(cancellationToken);
-        return await query.CountAsync(cancellationToken).ConfigureAwait(false);
+        return await ExecuteAsync(
+            static (query, ct) => query.CountAsync(ct),
+            cancellationToken).ConfigureAwait(false);
     }
 
     public override async Task<int?> UpdateRangeAsync(Action<TEntity> updateAction, CancellationToken cancellationToken = default)
