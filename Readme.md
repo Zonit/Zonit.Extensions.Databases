@@ -38,7 +38,7 @@ The package major tracks .NET and EF Core:
 - **Table Naming Convention** - `SetPrefix("Schema", "Prefix")` for automatic table configuration
 - **Extension Properties Convention** - Automatic in `DatabaseContextBase` (no manual call needed)
 - **Protected Context Access** - `CreateContextAsync()` and `ContextFactory` for custom queries
-- **Smart Delete** - Single `DeleteAsync()` method with automatic soft delete detection
+- **Explicit Delete Mode** - `DeleteAsync()` / `DeleteRangeAsync()` remove rows; `DeleteMode.Soft` marks `ISoftDeletable` rows instead
 - **Soft-Delete Query Filter** - Soft-deleted rows are hidden by a named EF Core query filter; `WithDeleted()` / `OnlyDeleted()` per query
 - **Split Queries When Needed** - Queries that load collections are split; `AsSingleQuery()` / `AsSplitQuery()` per query
 - **Value Objects Support** - Automatic EF Core converters for `Title`, `Price`, `Culture`, etc.
@@ -886,7 +886,8 @@ Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10
   `OptionsValidationException` instead of `InvalidOperationException`.
 - **Soft-deleted rows are hidden** in contexts deriving from `DatabaseContextBase` (see
   [Soft-Deleted Rows Are Hidden](#soft-deleted-rows-are-hidden)): reads and `GetByIdAsync` no longer return them, and
-  `DeleteAsync(id)` returns `false` for a row that is already soft-deleted. Use `WithDeleted()` where you need them,
+  `DeleteAsync(id, DeleteMode.Soft)` returns `false` for a row that is already soft-deleted (a hard `DeleteAsync(id)`
+  removes it). Use `WithDeleted()` where you need them,
   or `EnableSoftDeleteFilter => false` to keep the old behavior.
 - `RestoreAsync` throws `InvalidOperationException` for an entity that does not implement `ISoftDeletable` before it
   queries, and no longer ignores your other query filters.
