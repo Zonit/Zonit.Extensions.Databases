@@ -11,6 +11,7 @@ namespace Zonit.Extensions.Databases.Tests.Infrastructure;
 public class BlogDbContext(DbContextOptions<BlogDbContext> options) : DbContext(options)
 {
     public DbSet<Author> Authors => Set<Author>();
+    public DbSet<AuthorProfile> AuthorProfiles => Set<AuthorProfile>();
     public DbSet<Blog> Blogs => Set<Blog>();
     public DbSet<Post> Posts => Set<Post>();
     public DbSet<Tag> Tags => Set<Tag>();
@@ -40,15 +41,16 @@ public static class BlogDatabase
     }
 
     /// <summary>
-    /// Creates a database with one author ("owner") who owns one blog ("blog"). The blog has a published post
-    /// ("published", one comment, a visible and a hidden tag) and an unpublished post ("draft", nothing attached).
+    /// Creates a database with one author ("owner", profile bio "bio") who owns one blog ("blog"). The blog has a
+    /// published post ("published", one comment, a visible and a hidden tag) and an unpublished post ("draft",
+    /// nothing attached).
     /// </summary>
     public static IDbContextFactory<BlogDbContext> CreateSeeded()
     {
         var factory = CreateEmpty();
 
         using var db = factory.CreateDbContext();
-        var owner = new Author { Name = "owner" };
+        var owner = new Author { Name = "owner", Profile = new AuthorProfile { Bio = "bio" } };
         var blog = new Blog { Name = "blog", Owner = owner };
         var published = new Post { Title = "published", IsPublished = true, Blog = blog };
         var draft = new Post { Title = "draft", IsPublished = false, Blog = blog };

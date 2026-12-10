@@ -10,7 +10,15 @@ public class Author
 
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = string.Empty;
+    public Guid? ProfileId { get; set; }
+    public AuthorProfile? Profile { get; set; }
     public IEnumerable<Blog> Blogs => _blogs;
+}
+
+public class AuthorProfile
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Bio { get; set; } = string.Empty;
 }
 
 public class Blog

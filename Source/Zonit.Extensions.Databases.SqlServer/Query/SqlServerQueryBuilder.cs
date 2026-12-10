@@ -128,24 +128,60 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     /// </summary>
     private IQueryable<TEntity> ApplyIncludes(IQueryable<TEntity> query)
     {
+        var path = new List<IncludeInfo>();
+
         foreach (var include in State.Includes)
         {
-            query = ApplyIncludeRecursive(query, include);
+            query = ApplyIncludeRecursive(query, include, path);
         }
         return query;
     }
 
     /// <summary>
-    /// Recursively applies Include and ThenInclude using AOT-safe expression trees.
+    /// Walks an include tree and applies one <c>Include(...).ThenInclude(...)...</c> chain per root-to-leaf path,
+    /// using AOT-safe expression trees.
     /// </summary>
-    private IQueryable<TEntity> ApplyIncludeRecursive(IQueryable<TEntity> query, IncludeInfo include)
+    /// <remarks>
+    /// A <c>ThenInclude</c> can only continue the chain it was called on, so sibling branches (two ThenIncludes under
+    /// the same node) cannot share one chain. Each leaf gets its own chain from the root, as EF Core users write it;
+    /// EF Core merges the repeated Include of the shared prefix.
+    /// </remarks>
+    /// <param name="query">The query to add the includes to.</param>
+    /// <param name="include">The node to visit.</param>
+    /// <param name="path">The nodes from the root down to the parent of <paramref name="include"/>.</param>
+    private static IQueryable<TEntity> ApplyIncludeRecursive(
+        IQueryable<TEntity> query,
+        IncludeInfo include,
+        List<IncludeInfo> path)
     {
-        var includableQuery = ApplyIncludeAot(query, include);
+        path.Add(include);
 
-        // Apply ThenIncludes recursively using expression tree manipulation
-        foreach (var thenInclude in include.ThenIncludes)
+        if (include.ThenIncludes.Count == 0)
         {
-            includableQuery = ApplyThenIncludeAot(includableQuery, thenInclude);
+            query = ApplyIncludePath(query, path);
+        }
+        else
+        {
+            foreach (var thenInclude in include.ThenIncludes)
+            {
+                query = ApplyIncludeRecursive(query, thenInclude, path);
+            }
+        }
+
+        path.RemoveAt(path.Count - 1);
+        return query;
+    }
+
+    /// <summary>
+    /// Applies <c>Include(path[0]).ThenInclude(path[1])...ThenInclude(path[^1])</c>.
+    /// </summary>
+    private static IQueryable<TEntity> ApplyIncludePath(IQueryable<TEntity> query, List<IncludeInfo> path)
+    {
+        var includableQuery = ApplyIncludeAot(query, path[0]);
+
+        for (var i = 1; i < path.Count; i++)
+        {
+            includableQuery = ApplyThenIncludeAot(includableQuery, path[i]);
         }
 
         return includableQuery;
