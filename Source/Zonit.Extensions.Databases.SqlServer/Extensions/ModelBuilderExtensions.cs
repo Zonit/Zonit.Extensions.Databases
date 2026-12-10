@@ -385,7 +385,7 @@ public static class ModelBuilderExtensions
     /// Use this in your DbContext's ConfigureConventions method for automatic configuration.
     /// </summary>
     /// <remarks>
-    /// Configuration of a property in <c>OnModelCreating</c> wins over these conventions. On net10.0 this also maps
+    /// Configuration of a property in <c>OnModelCreating</c> wins over these conventions. This also maps
     /// <c>Percent</c> and <c>Percent?</c> (<c>decimal(18,4)</c>), <c>Slug</c> (<c>varchar(120)</c>) and
     /// <c>UserAgent</c> (<c>varchar(512)</c>).
     /// </remarks>

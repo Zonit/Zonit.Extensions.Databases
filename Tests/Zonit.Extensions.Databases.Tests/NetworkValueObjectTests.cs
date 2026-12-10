@@ -9,7 +9,7 @@ using Zonit.Extensions.Databases.Tests.Infrastructure;
 namespace Zonit.Extensions.Databases.Tests;
 
 /// <summary>
-/// EF conventions for <see cref="IpAddress"/> (varchar(45)) and <see cref="Country"/> (char(2)), net10 only: the
+/// EF conventions for <see cref="IpAddress"/> (varchar(45)) and <see cref="Country"/> (char(2)): the
 /// column shape, parity with an explicit configuration (Stand's Identity), and lenient reads.
 /// </summary>
 public class NetworkValueObjectTests

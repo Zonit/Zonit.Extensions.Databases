@@ -12,7 +12,7 @@ namespace Zonit.Extensions.Databases.Tests;
 
 /// <summary>
 /// EF conventions for <see cref="Percent"/> (decimal(18,4), <c>Percent?</c> a NULL column), <see cref="Slug"/>
-/// (varchar(120)) and <see cref="UserAgent"/> (varchar(512)), net10 only: the column shapes through every
+/// (varchar(120)) and <see cref="UserAgent"/> (varchar(512)): the column shapes through every
 /// registration, lenient reads, and explicit configuration winning over the conventions, so an existing column keeps
 /// its type without a migration.
 /// </summary>
