@@ -228,6 +228,21 @@ public static class ModelBuilderExtensions
                     property.SetValueConverter(new ScheduleConverter());
                     property.SetMaxLength(Schedule.StorageSize); // 16 bytes binary
                 }
+#if NET10_0_OR_GREATER
+                else if (property.ClrType == typeof(IpAddress))
+                {
+                    property.SetValueConverter(new IpAddressConverter());
+                    property.SetMaxLength(IpAddress.MaxLength); // varchar(45)
+                    property.SetIsUnicode(false);
+                }
+                else if (property.ClrType == typeof(Country))
+                {
+                    property.SetValueConverter(new CountryConverter());
+                    property.SetMaxLength(Country.MaxLength); // char(2)
+                    property.SetIsFixedLength(true);
+                    property.SetIsUnicode(false);
+                }
+#endif
             }
         }
 
@@ -307,6 +322,23 @@ public static class ModelBuilderExtensions
             .HaveConversion<ScheduleConverter>()
             .HaveMaxLength(Schedule.StorageSize);
         // Schedule stored as varbinary(16)
+
+#if NET10_0_OR_GREATER
+        configurationBuilder
+            .Properties<IpAddress>()
+            .HaveConversion<IpAddressConverter>()
+            .HaveMaxLength(IpAddress.MaxLength)
+            .AreUnicode(false);
+        // IpAddress stored as varchar(45)
+
+        configurationBuilder
+            .Properties<Country>()
+            .HaveConversion<CountryConverter>()
+            .HaveMaxLength(Country.MaxLength)
+            .AreFixedLength()
+            .AreUnicode(false);
+        // Country stored as char(2)
+#endif
     }
 }
 
@@ -494,3 +526,42 @@ public class ScheduleConverter : ValueConverter<Schedule, byte[]>
     {
     }
 }
+
+#if NET10_0_OR_GREATER
+/// <summary>
+/// Value converter for <see cref="IpAddress"/> (net10.0 only). Stores the canonical text form, mapped to
+/// <c>varchar(45)</c>. Reads leniently: a value that does not parse (or is empty) reads as
+/// <see cref="IpAddress.Empty"/> instead of failing the query.
+/// </summary>
+public class IpAddressConverter : ValueConverter<IpAddress, string>
+{
+    public IpAddressConverter()
+        : base(
+            v => v.Value,
+            v => Read(v))
+    {
+    }
+
+    private static IpAddress Read(string? value)
+        => IpAddress.TryCreate(value, out var address) ? address : IpAddress.Empty;
+}
+
+/// <summary>
+/// Value converter for <see cref="Country"/> (net10.0 only). Stores the ISO 3166-1 alpha-2 code, mapped to
+/// <c>char(2)</c>. Reads leniently: an unknown or invalid code reads as <see cref="Country.Empty"/> instead of failing
+/// the query. An empty value comes back from a <c>char(2)</c> column padded to two spaces; that also reads as
+/// <see cref="Country.Empty"/>.
+/// </summary>
+public class CountryConverter : ValueConverter<Country, string>
+{
+    public CountryConverter()
+        : base(
+            v => v.Value,
+            v => Read(v))
+    {
+    }
+
+    private static Country Read(string? value)
+        => Country.TryCreate(value, out var country) ? country : Country.Empty;
+}
+#endif

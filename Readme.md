@@ -300,6 +300,10 @@ Inherit from `DatabaseContextBase<T>` to automatically enable EF Core converters
 | `Money` | `DECIMAL(19,8)` | - | Balances, transactions (can be negative) |
 | `Color` | `NVARCHAR(100)` | 100 | Colors in OKLCH format |
 | `Asset` | `VARBINARY(MAX)` | - | Files with metadata |
+| `IpAddress` (net10.0 only) | `VARCHAR(45)` | 45 | IPv4 / IPv6 in canonical text form |
+| `Country` (net10.0 only) | `CHAR(2)` | 2 | ISO 3166-1 alpha-2 codes (PL, DE) |
+
+`IpAddress` and `Country` come from the net10-only `Zonit.Extensions` 10.0 line, so their conventions exist only in the net10.0 build. Their reads are lenient: a stored value that does not parse, including a `CHAR(2)` column's padded empty value, reads as `Empty` instead of failing the query.
 
 ```csharp
 public class Article
