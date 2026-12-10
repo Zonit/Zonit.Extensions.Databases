@@ -30,6 +30,10 @@ public sealed class DatabaseMigrationOptions
     /// <summary>
     /// How migrations are applied. Default: <see cref="MigrationMode.Gated"/>.
     /// </summary>
+    /// <remarks>
+    /// A value that is not a <see cref="MigrationMode"/> member (for example <c>7</c> in configuration) fails validation
+    /// (<see cref="Microsoft.Extensions.Options.OptionsValidationException"/>) when the host starts.
+    /// </remarks>
     public MigrationMode Mode { get; set; } = MigrationMode.Gated;
 
     /// <summary>

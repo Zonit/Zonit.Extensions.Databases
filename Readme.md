@@ -650,6 +650,8 @@ or from configuration:
 
 For each setting, the value set for the context wins over the global value, which wins over the built-in default (`Gated`, `AutoMigrate = true`). In the global value, configuration overrides `ConfigureDatabaseMigrations`. The settings are read at startup, so the host may configure the globals before or after the plugins register their contexts. A change takes effect at the next start.
 
+An invalid value stops the host when it starts. A value that does not convert (`"Mode": "Fast"`, `"AutoMigrate": "sometimes"`) throws `InvalidOperationException` naming the key. A number that is not a mode (`"Mode": "7"`, or `(MigrationMode)7` in code) fails options validation with `OptionsValidationException`. The section is bound by the configuration-binding source generator, without reflection.
+
 #### Contexts registered with your own options
 
 `AddDbSqlServer` and `AddDbContextSqlServer` put the gate (a connection interceptor) into the context options. If you register the context yourself and call `AddDbMigrationSqlServer`, add the gate to your options:
@@ -667,7 +669,37 @@ Without the gate, `Gated` falls back to `Blocking` and logs a warning. Once a co
 
 #### Health check
 
-If the host uses ASP.NET Core health checks (`builder.Services.AddHealthChecks()`), a check named `database-migrations` (tags `database`, `migrations`, `ready`) is added. It is Unhealthy while a `Gated` migration is in progress or has failed (with the cause as its exception), and Healthy once every context's migrations are applied. Its data lists each context's state. Contexts in `Blocking` or `Background` mode count as done. Hosts without `AddHealthChecks()` get nothing. The check has no `live` tag, so a liveness probe does not restart the app during a long migration. Map it to a readiness endpoint, for example `app.MapHealthChecks("/health/ready", new() { Predicate = c => c.Tags.Contains("ready") })`.
+If the host uses ASP.NET Core health checks (`builder.Services.AddHealthChecks()`), a readiness check named `database-migrations` (tags `database`, `migrations`, `ready`) is added. It is Unhealthy while a `Gated` migration is in progress or has failed (with the cause as its exception), and Healthy once every context's migrations are applied. Its data lists each context's state. Contexts in `Blocking` or `Background` mode count as done. Hosts without `AddHealthChecks()` get nothing. The check has no `live` tag, so a liveness probe does not restart the app during a long migration. Map it to a readiness endpoint, for example `app.MapHealthChecks("/health/ready", new() { Predicate = c => c.Tags.Contains("ready") })`.
+
+#### Observability
+
+Startup migrations publish metrics and traces under the name of the assembly that holds the code, **`Zonit.Extensions.Databases.SqlServer`**. With OpenTelemetry, subscribe with `.AddMeter("Zonit.Extensions.Databases.SqlServer")` and `.AddSource("Zonit.Extensions.Databases.SqlServer")`. The meter is created through the app's `IMeterFactory`, which every .NET host registers.
+
+| instrument | type | unit | attributes | answers |
+|---|---|---|---|---|
+| `zonit.databases.migration.duration` | histogram | `s` | `zonit.db_context.name`; `zonit.migration.outcome` = `up_to_date` \| `applied` \| `failed` \| `cancelled`; `error.type` with `failed` | how long the startup migration of each context took: from its start (the host start, or its first database use) until it was done. That covers the pending check, the wait for earlier migrations of the same database, and applying. In `Gated` mode it is the longest that a database use of the context waited. |
+| `zonit.databases.applied_migrations` | counter | `{migration}` | `zonit.db_context.name` | how many EF Core migrations a start applied, per context |
+
+- `zonit.db_context.name` is the full name of the DbContext type, and `error.type` the full name of the exception type.
+- Outcomes: `up_to_date` (nothing was pending), `applied`, `failed` (the migration threw), `cancelled` (the host stopped first; not an error).
+- The duration histogram advises bucket boundaries from 5 ms to 10 minutes.
+
+**Traces.** Each context's migration is one internal span, `migrate {Context}` (the short type name), with the attributes `zonit.db_context.name` and `zonit.migration.outcome`. It is a root span: the migration belongs to the application, not to the request that may have started it. EF Core's and SqlClient's own spans nest under it. On failure the span's status is `Error`, `error.type` is set and the exception is recorded as an event.
+
+**Cost.** With nobody listening nothing is measured: the duration takes its start timestamp only when the histogram has a listener, the span exists only when the activity source has one, and a recording that nobody listens to allocates nothing. The gate's open fast path, which every connection open of a gated context goes through, has no telemetry and allocates nothing.
+
+**Logs.** Source-generated messages, in the category `Zonit.Extensions.Databases.SqlServer.Migrations.MigrationGate`, with stable event ids from the 2100–2199 block. Zonit.Extensions.Databases owns 2000–2999. No message carries a connection string.
+
+| id | level | category | when |
+|---|---|---|---|
+| 2101 | Warning | `…SqlServer.Migrations.MigrationGate` | a `Gated` context's options lack the gate (`AddMigrationGate`): its migrations block startup instead |
+| 2111 | Information | `…SqlServer.Migrations.MigrationGate` | a context is about to apply its pending migrations (their count) |
+| 2112 | Information | `…SqlServer.Migrations.MigrationGate` | the same, when the pending migrations could not be read |
+| 2113 | Information | `…SqlServer.Migrations.MigrationGate` | a context's migrations were applied |
+| 2114 | Debug | `…SqlServer.Migrations.MigrationGate` | a context had nothing pending |
+| 2121 | Error | `…SqlServer.Migrations.MigrationGate` | a context's migration failed (the exception) |
+| 2122 | Critical | `…SqlServer.Migrations.MigrationGate` | `Gated`: the application stops because of that failure |
+| 2123 | Debug | `…SqlServer.Migrations.MigrationGate` | reading the pending migrations failed (the exception); the context migrates in its turn anyway |
 
 #### Upgrading from 1.1.3
 
@@ -689,6 +721,10 @@ Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10
   pending is ready right after its check. Only migrations of the same database run one at a time, in registration
   order; different databases migrate in parallel. `Blocking` startup takes as long as the slowest database. A
   migration that uses a context of another database now waits for it instead of failing.
+- **Observability**: startup migrations publish the meter and activity source `Zonit.Extensions.Databases.SqlServer`
+  and log with event ids 2101–2123 (see [Observability](#observability)). The log messages keep their text.
+- **Settings validation**: a number that is not a mode in `Database:Migrations:Mode` (`"7"`) now fails with
+  `OptionsValidationException` instead of `InvalidOperationException`.
 - **Soft-deleted rows are hidden** in contexts deriving from `DatabaseContextBase` (see
   [Soft-Deleted Rows Are Hidden](#soft-deleted-rows-are-hidden)): reads and `GetByIdAsync` no longer return them, and
   `DeleteAsync(id)` returns `false` for a row that is already soft-deleted. Use `WithDeleted()` where you need them,

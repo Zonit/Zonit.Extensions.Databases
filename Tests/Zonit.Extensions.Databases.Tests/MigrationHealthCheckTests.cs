@@ -34,6 +34,7 @@ public class MigrationHealthCheckTests
         Assert.Equal("Migration of MigratingDbContext in progress.", migrating.Description);
         Assert.Equal("Closed", migrating.Data[typeof(MigratingDbContext).FullName!]);
         Assert.Contains("ready", migrating.Tags);
+        Assert.DoesNotContain("live", migrating.Tags);
 
         hold.Release();
         await CountItemsAsync(host).WaitAsync(TestTimeout);

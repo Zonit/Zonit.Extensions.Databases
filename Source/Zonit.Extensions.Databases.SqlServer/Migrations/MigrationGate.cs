@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace Zonit.Extensions.Databases.SqlServer.Migrations;
@@ -91,10 +92,18 @@ internal sealed class MigrationRunner<TContext>(IDbContextFactory<TContext> cont
 /// (<see cref="EF.IsDesignTime"/>: <c>dotnet ef</c>, Package Manager Console) the plan is
 /// <see cref="MigrationPlan.None"/>: the tools manage the schema themselves.
 /// </para>
+/// <para>
+/// Each migration is one span of <see cref="MigrationTelemetry.ActivitySource"/> and one measurement of
+/// <see cref="MigrationTelemetry.DurationInstrument"/>; its messages are <see cref="MigrationLog"/>.
+/// </para>
 /// </remarks>
 internal sealed class MigrationGate<TContext>(IServiceProvider services) : IMigrationGate, IDisposable
     where TContext : DbContext
 {
+    private static readonly string ContextName = typeof(TContext).Name;
+    private static readonly string ContextFullName = typeof(TContext).FullName ?? ContextName;
+    private static readonly string ActivityName = "migrate " + ContextName;
+
     private readonly Lock _sync = new();
     private readonly AsyncLocal<bool> _bypass = new();
     private readonly CancellationTokenSource _stopping = new();
@@ -106,6 +115,8 @@ internal sealed class MigrationGate<TContext>(IServiceProvider services) : IMigr
     private MigrationPlan? _plan;
     private string? _database;
     private ILogger? _logger;
+    private MigrationTelemetry? _telemetry;
+    private TimeProvider? _timeProvider;
 
     // The options the application builds for TContext, read once (building them runs application code).
     private DbContextOptions<TContext>? _options;
@@ -146,7 +157,7 @@ internal sealed class MigrationGate<TContext>(IServiceProvider services) : IMigr
             return MigrationGateState.Closed;
 
         failure = gate.Exception?.GetBaseException()
-            ?? new OperationCanceledException($"The migration of {typeof(TContext).Name} was cancelled.");
+            ?? new OperationCanceledException($"The migration of {ContextName} was cancelled.");
         return MigrationGateState.Faulted;
     }
 
@@ -325,7 +336,7 @@ internal sealed class MigrationGate<TContext>(IServiceProvider services) : IMigr
         if (MigrationScheduler.Current is { } migrating && migrating.Database == Database)
         {
             throw new InvalidOperationException(
-                $"The migration of {migrating.Context.Name} uses {typeof(TContext).Name}, whose own migration has not " +
+                $"The migration of {migrating.Context.Name} uses {ContextName}, whose own migration has not " +
                 "been applied yet. Migrations of one database run one at a time, so the migration would wait forever. " +
                 "A migration must not use another context.");
         }
@@ -362,12 +373,7 @@ internal sealed class MigrationGate<TContext>(IServiceProvider services) : IMigr
                 return MigrationPlan.Gated;
 
             case MigrationMode.Gated:
-                Logger?.LogWarning(
-                    "MigrationMode.Gated needs the migration gate in the options of {Context} (AddDbContextSqlServer, " +
-                    "or options.AddMigrationGate<{Context}>(serviceProvider)). Its migrations block startup instead " +
-                    "(MigrationMode.Blocking).",
-                    typeof(TContext).Name,
-                    typeof(TContext).Name);
+                MigrationLog.GateNotWired(Logger, ContextName);
                 return MigrationPlan.Blocking;
 
             case MigrationMode.Blocking:
@@ -377,7 +383,7 @@ internal sealed class MigrationGate<TContext>(IServiceProvider services) : IMigr
                 return MigrationPlan.Background;
 
             default:
-                throw new InvalidOperationException($"Unknown migration mode {mode} for {typeof(TContext).Name}.");
+                throw new InvalidOperationException($"Unknown migration mode {mode} for {ContextName}.");
         }
     }
 
@@ -433,47 +439,67 @@ internal sealed class MigrationGate<TContext>(IServiceProvider services) : IMigr
         _bypass.Value = true;
         var cancellationToken = _stopping.Token;
 
+        // Nothing is measured while nobody listens. The span has no parent: the flow does not inherit the caller's
+        // execution context (see StartMigration).
+        var telemetry = Telemetry;
+        var started = telemetry.IsDurationEnabled ? TimeProvider.GetTimestamp() : (long?)null;
+        using var activity = MigrationTelemetry.ActivitySource.StartActivity(ActivityName);
+        activity?.SetTag(MigrationTelemetry.ContextTag, ContextFullName);
+
+        var outcome = MigrationOutcome.Cancelled;
+        var applied = 0;
+        Exception? failure = null;
+
         try
         {
             await using var context = await runner.CreateContextAsync(cancellationToken).ConfigureAwait(false);
 
             // Phase 1, concurrently with the other contexts. Creates nothing.
             var pending = await CheckAsync(runner, context, limited: true, cancellationToken).ConfigureAwait(false);
-            if (pending is { Count: 0 })
-                return;
 
-            // Phase 2, one at a time in this database.
-            await ticket.WaitForTurnAsync(cancellationToken).ConfigureAwait(false);
-
-            // The same context of another host in the process may have applied these migrations meanwhile: read again.
-            // (MigrateAsync applies only what is missing anyway; this keeps the log and the metrics right.)
-            if (ticket.Repeated)
+            if (pending is not { Count: 0 })
             {
-                pending = await CheckAsync(runner, context, limited: false, cancellationToken).ConfigureAwait(false);
-                if (pending is { Count: 0 })
-                    return;
+                // Phase 2, one at a time in this database.
+                await ticket.WaitForTurnAsync(cancellationToken).ConfigureAwait(false);
+
+                // Read again when the check failed, or when the same context of another host in the process may have
+                // applied these migrations meanwhile. (MigrateAsync applies only what is missing anyway; this keeps
+                // the log and the metrics right.)
+                if (pending is null || ticket.Repeated)
+                    pending = await CheckAsync(runner, context, limited: false, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (pending is { Count: 0 })
+            {
+                outcome = MigrationOutcome.UpToDate;
+                MigrationLog.UpToDate(Logger, ContextName);
+                return;
             }
 
             MigrationScheduler.Current = new MigrationScope(typeof(TContext), database);
 
             if (pending is not null)
-                Logger?.LogInformation("Applying {Count} pending migrations for {Context}...", pending.Count, typeof(TContext).Name);
+                MigrationLog.Applying(Logger, pending.Count, ContextName);
             else
-                Logger?.LogInformation("Applying pending migrations for {Context}...", typeof(TContext).Name);
+                MigrationLog.ApplyingUncounted(Logger, ContextName);
 
             await runner.MigrateAsync(context, cancellationToken).ConfigureAwait(false);
 
-            Logger?.LogInformation("Successfully applied migrations for {Context}", typeof(TContext).Name);
+            outcome = MigrationOutcome.Applied;
+            applied = pending?.Count ?? 0;
+            MigrationLog.Applied(Logger, ContextName);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            Logger?.LogError(ex, "Failed to migrate database for {Context}", typeof(TContext).Name);
+            outcome = MigrationOutcome.Failed;
+            failure = ex;
+            MigrationLog.Failed(Logger, ex, ContextName);
 
             // Never let the application run against the old schema. Blocking aborts startup with the exception and
             // Background stops the host through the BackgroundService.
             if (plan == MigrationPlan.Gated)
             {
-                Logger?.LogCritical("Stopping the application because the migration of {Context} failed.", typeof(TContext).Name);
+                MigrationLog.StoppingApplication(Logger, ContextName);
                 lifetime?.StopApplication();
             }
 
@@ -482,6 +508,13 @@ internal sealed class MigrationGate<TContext>(IServiceProvider services) : IMigr
         finally
         {
             ticket.Release();
+            telemetry.Record(
+                activity,
+                ContextFullName,
+                outcome,
+                applied,
+                failure,
+                started is { } start ? TimeProvider.GetElapsedTime(start) : null);
         }
     }
 
@@ -505,7 +538,7 @@ internal sealed class MigrationGate<TContext>(IServiceProvider services) : IMigr
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            Logger?.LogDebug(ex, "Could not read the pending migrations of {Context}; applying them in turn.", typeof(TContext).Name);
+            MigrationLog.CheckFailed(Logger, ex, ContextName);
             return null;
         }
         finally
@@ -527,5 +560,12 @@ internal sealed class MigrationGate<TContext>(IServiceProvider services) : IMigr
         }
     }
 
-    private ILogger? Logger => _logger ??= services.GetService<ILoggerFactory>()?.CreateLogger<MigrationGate<TContext>>();
+    // Category: Zonit.Extensions.Databases.SqlServer.Migrations.MigrationGate, for every context.
+    private ILogger Logger
+        => _logger ??= (ILogger?)services.GetService<ILoggerFactory>()?.CreateLogger<MigrationGate<TContext>>() ?? NullLogger.Instance;
+
+    private MigrationTelemetry Telemetry
+        => _telemetry ??= services.GetService<MigrationTelemetry>() ?? new MigrationTelemetry(meterFactory: null);
+
+    private TimeProvider TimeProvider => _timeProvider ??= services.GetService<TimeProvider>() ?? TimeProvider.System;
 }

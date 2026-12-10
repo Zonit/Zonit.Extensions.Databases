@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Zonit.Extensions.Databases.Tests.Infrastructure;
 
 namespace Zonit.Extensions.Databases.Tests;
@@ -125,7 +126,6 @@ public class MigrationSettingsTests
 
     [Theory]
     [InlineData("Database:Migrations:Mode", "Fast")]
-    [InlineData("Database:Migrations:Mode", "7")]
     [InlineData("Database:Migrations:AutoMigrate", "sometimes")]
     public void InvalidConfigurationValue_FailsWhenTheHostResolvesTheMigrationService(string key, string value)
     {
@@ -135,6 +135,47 @@ public class MigrationSettingsTests
         using var provider = services.BuildServiceProvider();
         var exception = Assert.Throws<InvalidOperationException>(() => provider.GetServices<IHostedService>().ToList());
         Assert.Contains(key, exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void UndefinedModeInConfiguration_FailsValidationWhenTheHostResolvesTheMigrationService()
+    {
+        // "7" converts to MigrationMode, but is not one of its members.
+        var services = Services(new() { ["Database:Migrations:Mode"] = "7" });
+        services.AddDbSqlServer<BlogDbContext>();
+
+        using var provider = services.BuildServiceProvider();
+        var exception = Assert.Throws<OptionsValidationException>(() => provider.GetServices<IHostedService>().ToList());
+        Assert.Equal(typeof(DatabaseMigrationOptions), exception.OptionsType);
+        Assert.Equal("DatabaseMigrationOptions.Mode must be Gated, Blocking or Background, not 7.", Assert.Single(exception.Failures));
+    }
+
+    [Fact]
+    public void UndefinedModeForAContext_FailsValidationWhenTheHostResolvesTheMigrationService()
+    {
+        var services = Services();
+        services.AddDbSqlServer<BlogDbContext>(options => options.Mode = (MigrationMode)7);
+
+        using var provider = services.BuildServiceProvider();
+        var exception = Assert.Throws<OptionsValidationException>(() => provider.GetServices<IHostedService>().ToList());
+        Assert.Equal(typeof(MigrationOptions), exception.OptionsType);
+        Assert.Equal(
+            $"MigrationOptions.Mode of {typeof(BlogDbContext).FullName} must be Gated, Blocking or Background, not 7.",
+            Assert.Single(exception.Failures));
+    }
+
+    [Theory]
+    [InlineData(" blocking ", "TRUE", MigrationMode.Blocking)]
+    [InlineData("Background", "false", null)]
+    public void ConfigurationValues_AreBoundCaseInsensitively(string mode, string autoMigrate, MigrationMode? expected)
+    {
+        var services = Services(new() { ["Database:Migrations:Mode"] = mode, ["Database:Migrations:AutoMigrate"] = autoMigrate });
+        services.AddDbSqlServer<BlogDbContext>();
+
+        using var provider = services.BuildServiceProvider();
+        var options = provider.GetRequiredService<IOptionsMonitor<DatabaseMigrationOptions>>().CurrentValue;
+        Assert.Equal(expected ?? MigrationMode.Background, options.Mode);
+        Assert.Equal(expected is not null, options.AutoMigrate);
     }
 
     [Fact]

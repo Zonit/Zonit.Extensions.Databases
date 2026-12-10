@@ -299,6 +299,8 @@ public sealed class LogCollector : ILoggerProvider
 {
     public ConcurrentQueue<(string Category, string Message)> Messages { get; } = new();
 
+    public ConcurrentQueue<(string Category, EventId EventId, LogLevel Level)> Events { get; } = new();
+
     /// <summary>
     /// "Applying N pending migrations" messages logged by the library or by <see cref="MigrationsBeforeStartWorkaround"/>
     /// (EF Core's own "Applying migration '...'" messages are excluded).
@@ -327,7 +329,10 @@ public sealed class LogCollector : ILoggerProvider
             TState state,
             Exception? exception,
             Func<TState, Exception?, string> formatter)
-            => collector.Messages.Enqueue((category, formatter(state, exception)));
+        {
+            collector.Messages.Enqueue((category, formatter(state, exception)));
+            collector.Events.Enqueue((category, eventId, logLevel));
+        }
     }
 }
 

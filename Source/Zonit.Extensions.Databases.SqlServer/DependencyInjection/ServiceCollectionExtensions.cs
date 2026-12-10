@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics.Metrics;
 using Zonit.Extensions.Databases.SqlServer.Backgrounds;
 using Zonit.Extensions.Databases.SqlServer.Migrations;
 using Zonit.Extensions.Databases.SqlServer;
@@ -46,6 +47,10 @@ public sealed class MigrationOptions
     /// How the migrations of this context are applied on startup. <see langword="null"/> (the default) follows the
     /// global <see cref="DatabaseMigrationOptions.Mode"/>, whose default is <see cref="MigrationMode.Gated"/>.
     /// </summary>
+    /// <remarks>
+    /// A value that is not a <see cref="MigrationMode"/> member fails validation
+    /// (<see cref="Microsoft.Extensions.Options.OptionsValidationException"/>) when the host starts.
+    /// </remarks>
     public MigrationMode? Mode { get; set; }
 
     /// <summary>
@@ -157,7 +162,13 @@ public static class ServiceCollectionExtensions
                 if (databaseSection is null || databaseSection.Exists() is false)
                     throw new DatabaseException("Database configuration section not found.");
 
-                databaseSection.Bind(options);
+                // The reflection-based binder on purpose. This project binds Database:Migrations with the
+                // configuration-binding source generator, which would intercept a Bind call here too, and generated
+                // binding does not set the init-only properties of DatabaseOptions on an existing instance (it leaves
+                // them empty, without a warning). Interceptors replace invocations only, so a delegate is not
+                // intercepted.
+                Action<IConfiguration, object?> bind = ConfigurationBinder.Bind;
+                bind(databaseSection, options);
             })
             // Resolves the options when the host starts, so a missing section stops startup as before.
             .ValidateOnStart();
@@ -288,6 +299,8 @@ public static class ServiceCollectionExtensions
         MigrationMode? mode,
         bool? autoMigrate) where TContext : DbContext
     {
+        ArgumentNullException.ThrowIfNull(services);
+
         services.AddMigrationSettings();
         services.AddMigrationGateServices<TContext>();
 
@@ -339,10 +352,13 @@ public static class ServiceCollectionExtensions
         services.AddOptions();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<DatabaseMigrationOptions>, DatabaseMigrationConfiguration>(
             serviceProvider => new DatabaseMigrationConfiguration(serviceProvider.GetService<IConfiguration>())));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<DatabaseMigrationOptions>, DatabaseMigrationOptionsValidator>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<MigrationOptions>, MigrationOptionsValidator>());
     }
 
     private static void AddMigrationGateServices<TContext>(this IServiceCollection services) where TContext : DbContext
     {
+        services.TryAddSingleton(serviceProvider => new MigrationTelemetry(serviceProvider.GetService<IMeterFactory>()));
         services.TryAddSingleton(serviceProvider => new MigrationGate<TContext>(serviceProvider));
         services.TryAddSingleton(serviceProvider => new MigrationGateInterceptor<TContext>(serviceProvider.GetRequiredService<MigrationGate<TContext>>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IMigrationGate, MigrationGate<TContext>>(

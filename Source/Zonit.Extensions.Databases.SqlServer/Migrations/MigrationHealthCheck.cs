@@ -38,6 +38,10 @@ internal interface IMigrationGate
 /// Health check over the startup-migration gates: Unhealthy while any gate is closed or faulted, Healthy when all are
 /// open.
 /// </summary>
+/// <remarks>
+/// A readiness check only (<see cref="Tags"/> has <c>ready</c>, never <c>live</c>): a liveness probe that failed during
+/// a long migration would restart the app and start the migration again.
+/// </remarks>
 internal sealed class MigrationHealthCheck(IEnumerable<IMigrationGate> gates) : IHealthCheck
 {
     public const string Name = "database-migrations";
@@ -46,10 +50,10 @@ internal sealed class MigrationHealthCheck(IEnumerable<IMigrationGate> gates) : 
 
     public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
-        var data = new Dictionary<string, object>();
+        Dictionary<string, object> data = [];
         Exception? failure = null;
         string? failed = null;
-        var closed = new List<string>();
+        List<string> closed = [];
 
         foreach (var gate in gates)
         {
