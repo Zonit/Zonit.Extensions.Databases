@@ -261,7 +261,7 @@ public sealed class SoftDeleteFilterTests : IDisposable
         var factory = CreateFactory<SoftDeleteContext>();
         var repository = Repository<Counter, SoftDeleteContext>(factory);
         var counter = await repository.AddAsync(new Counter { Name = "c" });
-        Assert.True(await repository.DeleteAsync(counter.Id));
+        Assert.True(await repository.DeleteAsync(counter.Id, DeleteMode.Soft));
         Assert.Null(await repository.GetByIdAsync(counter.Id));
 
         Assert.True(await repository.RestoreAsync(counter.Id));
@@ -301,25 +301,25 @@ public sealed class SoftDeleteFilterTests : IDisposable
     }
 
     [Fact]
-    public async Task DeleteAsync_ForceDelete_RemovesASoftDeletedRow()
+    public async Task DeleteAsync_Hard_RemovesASoftDeletedRow()
     {
         var factory = CreateFactory<SoftDeleteContext>();
         var (_, deleted, _) = await SeedNotesAsync(factory);
         var repository = Repository<Note, SoftDeleteContext>(factory);
 
-        Assert.True(await repository.DeleteAsync(deleted.Id, forceDelete: true));
+        Assert.True(await repository.DeleteAsync(deleted.Id));
 
         Assert.DoesNotContain(await AllRowsAsync<Note>(factory), n => n.Id == deleted.Id);
     }
 
     [Fact]
-    public async Task DeleteAsync_AlreadySoftDeleted_ReturnsFalseAndKeepsDeletedAt()
+    public async Task SoftDeleteAsync_AlreadySoftDeleted_ReturnsFalseAndKeepsDeletedAt()
     {
         var factory = CreateFactory<SoftDeleteContext>();
         var (_, deleted, _) = await SeedNotesAsync(factory);
         var repository = Repository<Note, SoftDeleteContext>(factory);
 
-        Assert.False(await repository.DeleteAsync(deleted.Id));
+        Assert.False(await repository.DeleteAsync(deleted.Id, DeleteMode.Soft));
 
         var row = Assert.Single(await AllRowsAsync<Note>(factory), n => n.Id == deleted.Id);
         Assert.Equal(deleted.DeletedAt, row.DeletedAt);
@@ -359,6 +359,62 @@ public sealed class SoftDeleteFilterTests : IDisposable
 
         Assert.Equal(1, await repository.AsQuery().OnlyDeleted().DeleteRangeAsync());
         Assert.Equal(alive.Id, Assert.Single(await AllRowsAsync<Note>(factory)).Id);
+    }
+
+    [Fact]
+    public async Task DeleteRangeAsync_WithOnlyACancellationToken_IsAHardDelete()
+    {
+        var factory = CreateFactory<SoftDeleteContext>();
+        await SeedNotesAsync(factory);
+        var repository = Repository<Note, SoftDeleteContext>(factory);
+
+        Assert.Equal(2, await repository.Where(n => n.Text != "").DeleteRangeAsync(CancellationToken.None));
+        Assert.Empty(await AllRowsAsync<Note>(factory));
+    }
+
+    [Fact]
+    public async Task SoftDeleteRangeAsync_MarksTheSelectedPage_ReadsHideIt()
+    {
+        var factory = CreateFactory<SoftDeleteContext>();
+        var repository = Repository<Note, SoftDeleteContext>(factory);
+        foreach (var text in new[] { "n1", "n2", "n3", "n4" })
+            await repository.AddAsync(new Note { Text = text });
+
+        var before = DateTimeOffset.UtcNow;
+        Assert.Equal(2, await repository.OrderBy(n => n.Text).Skip(1).Take(2).DeleteRangeAsync(DeleteMode.Soft));
+
+        Assert.Equal(["n1", "n4"], (await repository.OrderBy(n => n.Text).ToListAsync()).Select(n => n.Text));
+        var rows = (await AllRowsAsync<Note>(factory)).OrderBy(n => n.Text).ToList();
+        Assert.Equal(4, rows.Count);
+        Assert.All(rows.Where(n => n.Text is "n2" or "n3"), n => Assert.True(n.DeletedAt >= before));
+    }
+
+    [Fact]
+    public async Task SoftDeleteRangeAsync_AlreadyDeletedRowsKeepTheirDeletedAt()
+    {
+        var factory = CreateFactory<SoftDeleteContext>();
+        var (alive, deleted, _) = await SeedNotesAsync(factory);
+        var repository = Repository<Note, SoftDeleteContext>(factory);
+
+        Assert.Equal(1, await repository.AsQuery().WithDeleted().DeleteRangeAsync(DeleteMode.Soft));
+        Assert.Equal(0, await repository.AsQuery().OnlyDeleted().DeleteRangeAsync(DeleteMode.Soft));
+
+        var rows = await AllRowsAsync<Note>(factory);
+        Assert.Equal(2, rows.Count);
+        Assert.NotNull(Assert.Single(rows, n => n.Id == alive.Id).DeletedAt);
+        Assert.Equal(deleted.DeletedAt, Assert.Single(rows, n => n.Id == deleted.Id).DeletedAt);
+    }
+
+    [Fact]
+    public async Task SoftDeleteRangeAsync_NothingSelected_WritesNothing()
+    {
+        var factory = CreateFactory<SoftDeleteContext>();
+        await SeedNotesAsync(factory);
+        _commands.Clear();
+
+        Assert.Equal(0, await Repository<Note, SoftDeleteContext>(factory).Where(n => n.Text == "none").DeleteRangeAsync(DeleteMode.Soft));
+
+        Assert.DoesNotContain(_commands.Texts, t => t.TrimStart().StartsWith("UPDATE", StringComparison.Ordinal));
     }
 
     [Fact]

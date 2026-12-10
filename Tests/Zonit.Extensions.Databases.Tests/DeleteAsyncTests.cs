@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Zonit.Extensions.Databases.Tests.Entities;
 using Zonit.Extensions.Databases.Tests.Infrastructure;
 
@@ -29,7 +30,7 @@ public class DeleteAsyncTests
     }
 
     [Fact]
-    public async Task DeleteAsync_EntityWithoutISoftDeletable_WithForceDelete_PerformsHardDelete()
+    public async Task DeleteAsync_EntityWithoutISoftDeletable_HardMode_PerformsHardDelete()
     {
         // Arrange
         var factory = TestDbContextFactory.Create();
@@ -38,7 +39,7 @@ public class DeleteAsyncTests
         await repository.AddAsync(entity);
 
         // Act
-        var result = await repository.DeleteAsync(entity, forceDelete: true);
+        var result = await repository.DeleteAsync(entity, DeleteMode.Hard);
 
         // Assert
         Assert.True(result);
@@ -48,7 +49,7 @@ public class DeleteAsyncTests
 
     #endregion
 
-    #region Entity With ISoftDeletable - Default Behavior (Soft Delete)
+    #region Entity With ISoftDeletable - DeleteMode.Soft
 
     [Fact]
     public async Task DeleteAsync_SoftDeletableEntity_PerformsSoftDelete()
@@ -61,7 +62,7 @@ public class DeleteAsyncTests
         await repository.AddAsync(entity);
 
         // Act
-        var result = await repository.DeleteAsync(entity);
+        var result = await repository.DeleteAsync(entity, DeleteMode.Soft);
 
         // Assert
         Assert.True(result);
@@ -86,7 +87,7 @@ public class DeleteAsyncTests
         var beforeDelete = DateTimeOffset.UtcNow;
 
         // Act
-        await repository.DeleteAsync(entity);
+        await repository.DeleteAsync(entity, DeleteMode.Soft);
 
         var afterDelete = DateTimeOffset.UtcNow;
 
@@ -101,10 +102,10 @@ public class DeleteAsyncTests
 
     #endregion
 
-    #region Entity With ISoftDeletable - Force Delete (Hard Delete)
+    #region Entity With ISoftDeletable - Default (Hard Delete)
 
     [Fact]
-    public async Task DeleteAsync_SoftDeletableEntity_WithForceDelete_PerformsHardDelete()
+    public async Task DeleteAsync_SoftDeletableEntity_ByDefault_PerformsHardDelete()
     {
         // Arrange
         var dbName = Guid.NewGuid().ToString();
@@ -114,7 +115,7 @@ public class DeleteAsyncTests
         await repository.AddAsync(entity);
 
         // Act
-        var result = await repository.DeleteAsync(entity, forceDelete: true);
+        var result = await repository.DeleteAsync(entity);
 
         // Assert
         Assert.True(result);
@@ -126,7 +127,7 @@ public class DeleteAsyncTests
     }
 
     [Fact]
-    public async Task DeleteAsync_ById_SoftDeletableEntity_WithForceDelete_PerformsHardDelete()
+    public async Task DeleteAsync_ById_SoftDeletableEntity_ByDefault_PerformsHardDelete()
     {
         // Arrange
         var dbName = Guid.NewGuid().ToString();
@@ -136,7 +137,7 @@ public class DeleteAsyncTests
         await repository.AddAsync(entity);
 
         // Act
-        var result = await repository.DeleteAsync(entity.Id, forceDelete: true);
+        var result = await repository.DeleteAsync(entity.Id);
 
         // Assert
         Assert.True(result);
@@ -164,7 +165,7 @@ public class DeleteAsyncTests
         Assert.False(entity.OnSoftDeleteCalled);
 
         // Act
-        await repository.DeleteAsync(entity);
+        await repository.DeleteAsync(entity, DeleteMode.Soft);
 
         // Assert
         Assert.True(entity.OnSoftDeleteCalled);
@@ -182,7 +183,7 @@ public class DeleteAsyncTests
         await repository.AddAsync(entity);
 
         // Act
-        await repository.DeleteAsync(entity);
+        await repository.DeleteAsync(entity, DeleteMode.Soft);
 
         // Assert
         await using var context = await factory.CreateDbContextAsync();
@@ -194,7 +195,7 @@ public class DeleteAsyncTests
     }
 
     [Fact]
-    public async Task DeleteAsync_CustomSoftDeletable_WithForceDelete_DoesNotCallOnSoftDelete()
+    public async Task DeleteAsync_CustomSoftDeletable_ByDefault_DoesNotCallOnSoftDelete()
     {
         // Arrange
         var dbName = Guid.NewGuid().ToString();
@@ -204,7 +205,7 @@ public class DeleteAsyncTests
         await repository.AddAsync(entity);
 
         // Act
-        await repository.DeleteAsync(entity, forceDelete: true);
+        await repository.DeleteAsync(entity);
 
         // Assert
         Assert.False(entity.OnSoftDeleteCalled);
@@ -226,7 +227,7 @@ public class DeleteAsyncTests
         await repository.AddAsync(entity);
 
         // Act
-        var result = await repository.DeleteAsync(entity.Id);
+        var result = await repository.DeleteAsync(entity.Id, DeleteMode.Soft);
 
         // Assert
         Assert.True(result);
@@ -266,7 +267,7 @@ public class DeleteAsyncTests
         var repository = new SoftDeletableEntityRepository(factory);
         var entity = new SoftDeletableEntity { Name = "Test" };
         await repository.AddAsync(entity);
-        await repository.DeleteAsync(entity); // Soft delete
+        await repository.DeleteAsync(entity, DeleteMode.Soft);
 
         // Act
         var result = await repository.RestoreAsync(entity.Id);
@@ -295,6 +296,87 @@ public class DeleteAsyncTests
 
         // Assert
         Assert.False(result);
+    }
+
+    #endregion
+
+    #region DeleteMode
+
+    [Fact]
+    public async Task SoftMode_EntityWithoutISoftDeletable_ThrowsAndDeletesNothing()
+    {
+        var factory = TestDbContextFactory.Create(Guid.NewGuid().ToString());
+        var repository = new TestEntityRepository(factory);
+        var entity = await repository.AddAsync(new TestEntity { Name = "Test" });
+
+        var byEntity = await Assert.ThrowsAsync<ArgumentException>(() => repository.DeleteAsync(entity, DeleteMode.Soft));
+        var byId = await Assert.ThrowsAsync<ArgumentException>(() => repository.DeleteAsync(entity.Id, DeleteMode.Soft));
+        var byRange = await Assert.ThrowsAsync<ArgumentException>(() => repository.Where(e => e.Name == "Test").DeleteRangeAsync(DeleteMode.Soft));
+
+        Assert.All(new[] { byEntity, byId, byRange }, e => Assert.Equal("mode", e.ParamName));
+        Assert.Contains("ISoftDeletable", byEntity.Message, StringComparison.Ordinal);
+        Assert.NotNull(await repository.GetByIdAsync(entity.Id));
+    }
+
+    [Fact]
+    public async Task SoftMode_Range_NotSoftDeletable_ThrowsAlsoWhenNoRowIsSelected()
+    {
+        var repository = new TestEntityRepository(TestDbContextFactory.Create());
+
+        await Assert.ThrowsAsync<ArgumentException>(() => repository.AsQuery().Take(0).DeleteRangeAsync(DeleteMode.Soft));
+        await Assert.ThrowsAsync<ArgumentException>(() => repository.DeleteAsync(Guid.NewGuid(), DeleteMode.Soft));
+    }
+
+    [Fact]
+    public async Task UndefinedMode_Throws()
+    {
+        var repository = new SoftDeletableEntityRepository(TestDbContextFactory.Create());
+        var entity = await repository.AddAsync(new SoftDeletableEntity { Name = "Test" });
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => repository.DeleteAsync(entity, (DeleteMode)7));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => repository.DeleteAsync(entity.Id, (DeleteMode)7));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => repository.AsQuery().DeleteRangeAsync((DeleteMode)7));
+    }
+
+    [Fact]
+    public async Task SoftMode_Range_CallsOnSoftDeleteOnEachSelectedEntity()
+    {
+        var factory = TestDbContextFactory.Create(Guid.NewGuid().ToString());
+        var repository = new CustomSoftDeletableEntityRepository(factory);
+        await repository.AddAsync(new CustomSoftDeletableEntity { Name = "a" });
+        await repository.AddAsync(new CustomSoftDeletableEntity { Name = "b" });
+        await repository.AddAsync(new CustomSoftDeletableEntity { Name = "keep" });
+
+        Assert.Equal(2, await repository.Where(e => e.Name != "keep").DeleteRangeAsync(DeleteMode.Soft));
+
+        await using var context = await factory.CreateDbContextAsync();
+        var rows = await context.CustomSoftDeletableEntities.OrderBy(e => e.Name).ToListAsync();
+        Assert.Equal(["a", "b", "keep"], rows.Select(r => r.Name));
+        Assert.All(rows.Take(2), r =>
+        {
+            Assert.NotNull(r.DeletedAt);
+            Assert.Equal("Deleted", r.Status);
+        });
+        Assert.Null(rows[2].DeletedAt);
+        Assert.Equal("Active", rows[2].Status);
+    }
+
+    /// <summary>
+    /// The bool <c>forceDelete</c> meant the opposite of a bool "soft" flag; a bool left anywhere in these methods
+    /// would let <c>DeleteAsync(entity, true)</c> compile again with a changed meaning.
+    /// </summary>
+    [Fact]
+    public void DeleteMethods_TakeNoBoolParameter()
+    {
+        var methods = typeof(IDatabaseRepository<TestEntity>).GetMethods()
+            .Concat(typeof(IExecutableQuery<TestEntity>).GetMethods())
+            .Where(m => m.Name is "DeleteAsync" or "DeleteRangeAsync")
+            .ToList();
+
+        Assert.Equal(5, methods.Count);
+        Assert.All(methods, m => Assert.DoesNotContain(m.GetParameters(), p => p.ParameterType == typeof(bool)));
+        Assert.All(methods.Where(m => m.GetParameters().Any(p => p.Name == "mode")),
+            m => Assert.Equal(DeleteMode.Hard, m.GetParameters().Single(p => p.Name == "mode").DefaultValue));
     }
 
     #endregion

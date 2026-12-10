@@ -314,5 +314,6 @@ public abstract class QueryBuilderBase<TEntity> :
     public abstract Task<bool> AnyAsync(CancellationToken cancellationToken = default);
     public abstract Task<int> CountAsync(CancellationToken cancellationToken = default);
     public abstract Task<int?> UpdateRangeAsync(Action<TEntity> updateAction, CancellationToken cancellationToken = default);
-    public abstract Task<int> DeleteRangeAsync(CancellationToken cancellationToken = default);
+    public abstract Task<int> DeleteRangeAsync(DeleteMode mode = DeleteMode.Hard, CancellationToken cancellationToken = default);
+    public Task<int> DeleteRangeAsync(CancellationToken cancellationToken) => DeleteRangeAsync(DeleteMode.Hard, cancellationToken);
 }

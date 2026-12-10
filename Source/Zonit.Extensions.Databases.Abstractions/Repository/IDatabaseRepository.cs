@@ -140,48 +140,61 @@ public interface IDatabaseRepository<TEntity> where TEntity : class
     // === DELETE ===
 
     /// <summary>
-    /// Deletes an entity. If the entity implements <see cref="ISoftDeletable"/> and <paramref name="forceDelete"/> is false,
-    /// performs a soft delete (sets DeletedAt and calls OnSoftDelete). Otherwise, permanently removes the entity.
+    /// Deletes an entity: removes the row, or with <see cref="DeleteMode.Soft"/> marks it deleted (sets DeletedAt and
+    /// calls OnSoftDelete).
     /// </summary>
     /// <remarks>
-    /// A soft delete writes only what deleting changes (DeletedAt and what <c>OnSoftDelete</c> changes in the entity or
-    /// its owned types), not every column with the values the entity was read with. A hard delete removes this row and
-    /// its owned types; rows that reference it follow the database's delete rule (cascade, set null or an error).
-    /// Entities it references are not attached, so a loaded graph that holds two copies of one row deletes too.
+    /// A hard delete removes this row and its owned types, also for an <see cref="ISoftDeletable"/> entity; rows that
+    /// reference it follow the database's delete rule (cascade, set null or an error). Entities it references are not
+    /// attached, so a loaded graph that holds two copies of one row deletes too. A soft delete writes only what deleting
+    /// changes (DeletedAt and what <c>OnSoftDelete</c> changes in the entity or its owned types), not every column with
+    /// the values the entity was read with.
     /// </remarks>
     /// <param name="entity">The entity to delete.</param>
-    /// <param name="forceDelete">If true, permanently deletes even if entity supports soft delete. Default is false.</param>
+    /// <param name="mode">
+    /// <see cref="DeleteMode.Hard"/> (default) removes the row; <see cref="DeleteMode.Soft"/> marks it deleted and needs
+    /// an <see cref="ISoftDeletable"/> entity.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>True if the entity was deleted.</returns>
-    Task<bool> DeleteAsync(TEntity entity, bool forceDelete = false, CancellationToken cancellationToken = default);
+    /// <exception cref="ArgumentException"><paramref name="mode"/> is <see cref="DeleteMode.Soft"/> and the entity does not implement <see cref="ISoftDeletable"/>.</exception>
+    Task<bool> DeleteAsync(TEntity entity, DeleteMode mode = DeleteMode.Hard, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Deletes an entity by its integer ID. If the entity implements <see cref="ISoftDeletable"/> and <paramref name="forceDelete"/> is false,
-    /// performs a soft delete (sets DeletedAt and calls OnSoftDelete). Otherwise, permanently removes the entity.
+    /// Deletes an entity by its integer ID: removes the row, or with <see cref="DeleteMode.Soft"/> marks it deleted
+    /// (sets DeletedAt and calls OnSoftDelete).
     /// </summary>
     /// <remarks>
-    /// A soft-deleted row is found too, so <paramref name="forceDelete"/> removes it; a soft delete of it returns
+    /// A soft-deleted row is found too, so a hard delete removes it; a soft delete of it returns
     /// <see langword="false"/> and keeps its DeletedAt.
     /// </remarks>
     /// <param name="id">The entity ID.</param>
-    /// <param name="forceDelete">If true, permanently deletes even if entity supports soft delete. Default is false.</param>
+    /// <param name="mode">
+    /// <see cref="DeleteMode.Hard"/> (default) removes the row; <see cref="DeleteMode.Soft"/> marks it deleted and needs
+    /// an <see cref="ISoftDeletable"/> entity.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>True if the entity was deleted.</returns>
-    Task<bool> DeleteAsync(int id, bool forceDelete = false, CancellationToken cancellationToken = default);
+    /// <exception cref="ArgumentException"><paramref name="mode"/> is <see cref="DeleteMode.Soft"/> and <typeparamref name="TEntity"/> does not implement <see cref="ISoftDeletable"/>.</exception>
+    Task<bool> DeleteAsync(int id, DeleteMode mode = DeleteMode.Hard, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Deletes an entity by its GUID ID. If the entity implements <see cref="ISoftDeletable"/> and <paramref name="forceDelete"/> is false,
-    /// performs a soft delete (sets DeletedAt and calls OnSoftDelete). Otherwise, permanently removes the entity.
+    /// Deletes an entity by its GUID ID: removes the row, or with <see cref="DeleteMode.Soft"/> marks it deleted
+    /// (sets DeletedAt and calls OnSoftDelete).
     /// </summary>
     /// <remarks>
-    /// A soft-deleted row is found too, so <paramref name="forceDelete"/> removes it; a soft delete of it returns
+    /// A soft-deleted row is found too, so a hard delete removes it; a soft delete of it returns
     /// <see langword="false"/> and keeps its DeletedAt.
     /// </remarks>
     /// <param name="id">The entity ID.</param>
-    /// <param name="forceDelete">If true, permanently deletes even if entity supports soft delete. Default is false.</param>
+    /// <param name="mode">
+    /// <see cref="DeleteMode.Hard"/> (default) removes the row; <see cref="DeleteMode.Soft"/> marks it deleted and needs
+    /// an <see cref="ISoftDeletable"/> entity.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>True if the entity was deleted.</returns>
-    Task<bool> DeleteAsync(Guid id, bool forceDelete = false, CancellationToken cancellationToken = default);
+    /// <exception cref="ArgumentException"><paramref name="mode"/> is <see cref="DeleteMode.Soft"/> and <typeparamref name="TEntity"/> does not implement <see cref="ISoftDeletable"/>.</exception>
+    Task<bool> DeleteAsync(Guid id, DeleteMode mode = DeleteMode.Hard, CancellationToken cancellationToken = default);
 
     // === RESTORE ===
 

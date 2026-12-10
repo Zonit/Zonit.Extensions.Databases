@@ -243,14 +243,17 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
     // === DELETE ===
 
     /// <inheritdoc />
-    public async Task<bool> DeleteAsync(TEntity entity, bool forceDelete = false, CancellationToken cancellationToken = default)
+    public async Task<bool> DeleteAsync(TEntity entity, DeleteMode mode = DeleteMode.Hard, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
+        // The runtime type decides, so a derived entity that implements ISoftDeletable can be soft-deleted through a
+        // repository of its base type.
+        DeleteModeGuard.Validate(mode, entity.GetType());
+
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
-        // Soft delete if entity supports it and forceDelete is false
-        if (!forceDelete && entity is ISoftDeletable softDeletable)
+        if (mode == DeleteMode.Soft && entity is ISoftDeletable softDeletable)
         {
             // Tracked as it was given, so the update writes only what deleting changes (DeletedAt and the changes of
             // OnSoftDelete), not every column with the values it had when it was read.
@@ -261,8 +264,9 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
             return softAffected > 0;
         }
 
-        // Hard delete of this row only; the database's delete rules handle the rows that reference it. Set.Remove
-        // attached the whole loaded graph, which threw when it held two copies of one related row.
+        // Hard delete of this row only, also of an ISoftDeletable entity; the database's delete rules handle the rows
+        // that reference it. Set.Remove attached the whole loaded graph, which threw when it held two copies of one
+        // related row.
         TrackWithOwned(context, entity, EntityState.Deleted);
         var affected = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -272,23 +276,26 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
     /// <inheritdoc />
     /// <remarks>
     /// The row is looked up ignoring the <see cref="SoftDeleteQueryFilter.Name"/> filter (other query filters apply), so
-    /// <paramref name="forceDelete"/> also removes a soft-deleted row. A soft delete of a row that is already
-    /// soft-deleted returns <see langword="false"/> and keeps its <c>DeletedAt</c>.
+    /// a hard delete also removes a soft-deleted row. A soft delete of a row that is already soft-deleted returns
+    /// <see langword="false"/> and keeps its <c>DeletedAt</c>.
     /// </remarks>
-    public Task<bool> DeleteAsync(int id, bool forceDelete = false, CancellationToken cancellationToken = default)
-        => DeleteByKeyAsync(id, forceDelete, cancellationToken);
+    public Task<bool> DeleteAsync(int id, DeleteMode mode = DeleteMode.Hard, CancellationToken cancellationToken = default)
+        => DeleteByKeyAsync(id, mode, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>
     /// The row is looked up ignoring the <see cref="SoftDeleteQueryFilter.Name"/> filter (other query filters apply), so
-    /// <paramref name="forceDelete"/> also removes a soft-deleted row. A soft delete of a row that is already
-    /// soft-deleted returns <see langword="false"/> and keeps its <c>DeletedAt</c>.
+    /// a hard delete also removes a soft-deleted row. A soft delete of a row that is already soft-deleted returns
+    /// <see langword="false"/> and keeps its <c>DeletedAt</c>.
     /// </remarks>
-    public Task<bool> DeleteAsync(Guid id, bool forceDelete = false, CancellationToken cancellationToken = default)
-        => DeleteByKeyAsync(id, forceDelete, cancellationToken);
+    public Task<bool> DeleteAsync(Guid id, DeleteMode mode = DeleteMode.Hard, CancellationToken cancellationToken = default)
+        => DeleteByKeyAsync(id, mode, cancellationToken);
 
-    private async Task<bool> DeleteByKeyAsync(object id, bool forceDelete, CancellationToken cancellationToken)
+    private async Task<bool> DeleteByKeyAsync(object id, DeleteMode mode, CancellationToken cancellationToken)
     {
+        // Before the lookup: a soft delete of a type without DeletedAt is a mistake whether or not the row exists.
+        DeleteModeGuard.Validate(mode, typeof(TEntity));
+
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
         var entity = await FindIncludingSoftDeletedAsync(context, [id], cancellationToken).ConfigureAwait(false);
@@ -296,9 +303,11 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
         if (entity is null)
             return false;
 
-        // Soft delete if entity supports it and forceDelete is false
-        if (!forceDelete && entity is ISoftDeletable softDeletable)
+        if (mode == DeleteMode.Soft)
         {
+            if (entity is not ISoftDeletable softDeletable)
+                throw DeleteModeGuard.NotSoftDeletable(entity.GetType());
+
             if (softDeletable.DeletedAt.HasValue)
                 return false; // Already deleted
 
@@ -308,7 +317,7 @@ public class SqlServerRepository<TEntity> : IDatabaseRepository<TEntity>
             return softAffected > 0;
         }
 
-        // Hard delete
+        // Hard delete, also of an ISoftDeletable entity and of a row that is already soft-deleted.
         context.Set<TEntity>().Remove(entity);
         var affected = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 

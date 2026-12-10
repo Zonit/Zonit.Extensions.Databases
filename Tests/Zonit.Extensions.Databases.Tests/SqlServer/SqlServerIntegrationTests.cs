@@ -129,7 +129,7 @@ public sealed class SqlServerIntegrationTests
         var posts = new Repository<Post, BlogContext>(factory, provider);
         var first = (await posts.Where(p => p.Title == "first").GetFirstAsync())!;
 
-        Assert.True(await posts.DeleteAsync(first.Id));
+        Assert.True(await posts.DeleteAsync(first.Id, DeleteMode.Soft));
         Assert.Equal(["second"], (await posts.ToListAsync()).Select(p => p.Title));
         Assert.Equal(["first"], (await posts.AsQuery().OnlyDeleted().ToListAsync()).Select(p => p.Title));
 

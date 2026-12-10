@@ -326,18 +326,20 @@ await repo.UpdateAsync(blog);
 ### Delete
 
 ```csharp
-// Default: soft delete if entity implements ISoftDeletable, otherwise hard delete
+// Removes the row (the default, also for an ISoftDeletable entity)
 await repo.DeleteAsync(blogId);
 // or
 await repo.DeleteAsync(blog);
 
-// Force hard delete (permanently remove even if ISoftDeletable)
-await repo.DeleteAsync(blogId, forceDelete: true);
+// Soft delete: sets DeletedAt and calls OnSoftDelete; needs an ISoftDeletable entity
+await repo.DeleteAsync(blogId, DeleteMode.Soft);
 ```
 
-A soft delete writes only `DeletedAt` and what `OnSoftDelete` changes. A hard delete removes the row and its owned
+A delete removes the row unless the call asks for `DeleteMode.Soft`. A hard delete removes the row and its owned
 types; rows that reference it follow the database's delete rule (cascade, set null, or an error for a restricted
-relationship), whether or not they were loaded with `Include`.
+relationship), whether or not they were loaded with `Include`. A soft delete writes only `DeletedAt` and what
+`OnSoftDelete` changes. `DeleteMode.Soft` on an entity that does not implement `ISoftDeletable` throws
+`ArgumentException`.
 
 ### Bulk Update and Delete
 
@@ -351,6 +353,9 @@ await repo.Where(x => x.Created < cutoff).DeleteRangeAsync();
 // Keep the 100 newest blogs, delete the rest
 await repo.OrderByDescending(x => x.Created).Skip(100).DeleteRangeAsync();
 
+// Soft-delete the matching rows instead (ISoftDeletable entities)
+await repo.Where(x => x.Created < cutoff).DeleteRangeAsync(DeleteMode.Soft);
+
 // The 50 oldest drafts
 await repo.Where(x => x.IsDraft).OrderBy(x => x.Created).Take(50).UpdateRangeAsync(x => x.IsArchived = true);
 ```
@@ -360,11 +365,14 @@ ignored here and every row matching the filter was affected.
 
 `UpdateRangeAsync` loads the selected rows, runs the action on each and saves through the change tracker: only the
 columns the action changes are written, only for the rows it changes, and the result is the number of rows changed
-(`null` when none). `DeleteRangeAsync` runs one `DELETE` in the database without loading the rows.
+(`null` when none). `DeleteRangeAsync` runs one `DELETE` in the database without loading the rows. With
+`DeleteMode.Soft` it loads the selected rows instead, sets `DeletedAt` and calls `OnSoftDelete` on each that is not
+deleted yet, and returns how many it marked.
 
 ### Soft Delete with ISoftDeletable
 
-Implement `ISoftDeletable` interface for automatic soft delete behavior:
+Implement `ISoftDeletable` on entities that can be marked deleted instead of removed, and ask for it with
+`DeleteMode.Soft`:
 
 ```csharp
 // Entity implements interface with optional custom logic
@@ -385,7 +393,10 @@ public class Blog : ISoftDeletable
     }
 }
 
-// Usage - automatically sets DeletedAt and calls OnSoftDelete()
+// Sets DeletedAt and calls OnSoftDelete()
+await repo.DeleteAsync(blogId, DeleteMode.Soft);
+
+// Removes the row: the default, whatever the entity implements
 await repo.DeleteAsync(blogId);
 
 // Restore (clears DeletedAt)
@@ -393,10 +404,13 @@ await repo.RestoreAsync(blogId);
 ```
 
 **Delete behavior:**
-| Entity Type | `forceDelete: false` (default) | `forceDelete: true` |
-|-------------|-------------------------------|---------------------|
-| Implements `ISoftDeletable` | Soft delete (sets `DeletedAt`, calls `OnSoftDelete()`) | Hard delete (removes from DB) |
-| Does NOT implement `ISoftDeletable` | Hard delete | Hard delete |
+| Entity Type | `DeleteMode.Hard` (default) | `DeleteMode.Soft` |
+|-------------|-----------------------------|-------------------|
+| Implements `ISoftDeletable` | Hard delete (removes from DB) | Soft delete (sets `DeletedAt`, calls `OnSoftDelete()`) |
+| Does NOT implement `ISoftDeletable` | Hard delete | `ArgumentException` |
+
+The same applies to `DeleteRangeAsync(DeleteMode.Soft)`. Up to 1.1.x the default was a soft delete for
+`ISoftDeletable` entities; see *Upgrading to 11.0* below.
 
 ### Soft-Deleted Rows Are Hidden
 
@@ -427,10 +441,11 @@ soft-deleted rows too. Your other query filters keep applying.
 | Reads (`ToListAsync`, `GetFirstAsync`, `CountAsync`, `AnyAsync`, `GetByIdAsync`), `UpdateAsync(id, ...)` | Hidden; the fluent reads take `WithDeleted()` / `OnlyDeleted()` |
 | `UpdateRangeAsync` | Same as the fluent reads |
 | `RestoreAsync` | Found and restored |
-| `DeleteAsync(id, forceDelete: true)` | Found and removed |
-| `DeleteAsync(id)` | Found; returns `false` and keeps `DeletedAt` |
+| `DeleteAsync(id)` | Found and removed |
+| `DeleteAsync(id, DeleteMode.Soft)` | Found; returns `false` and keeps `DeletedAt` |
 | `UpsertAsync` | Found and overwritten, `DeletedAt` included (a `null` one restores the row) |
 | `DeleteRangeAsync` | Deleted with the other matching rows (a permanent delete); `OnlyDeleted()` limits it to them |
+| `DeleteRangeAsync(DeleteMode.Soft)` | Same as the fluent reads; already deleted rows keep their `DeletedAt` |
 
 The methods that find soft-deleted rows ignore only the `"SoftDelete"` filter: a tenant filter still applies, so
 `RestoreAsync` cannot restore a row of another tenant.
@@ -820,6 +835,21 @@ Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10
   The result is an empty list when no rows match: remove `?? []`, `?? new List<T>()` and `is null` / `!= null` checks
   on it, and replace "not found" branches with `Count == 0`. A library compiled against 1.1.x still binds to the old
   methods, which now return an empty list.
+- **A delete is a hard delete unless the call asks for a soft one.** In 1.1.x `DeleteAsync` soft-deleted every
+  `ISoftDeletable` entity unless the call passed `forceDelete: true`. In 11.0 `DeleteAsync` and `DeleteRangeAsync`
+  take `DeleteMode mode = DeleteMode.Hard`, and `DeleteMode.Soft` sets `DeletedAt` and calls `OnSoftDelete` (it throws
+  `ArgumentException` for an entity that does not implement `ISoftDeletable`). Reads still hide soft-deleted rows.
+
+  | 1.1.x | 11.0 |
+  |-------|------|
+  | `DeleteAsync(x)` on an `ISoftDeletable` entity (soft) | `DeleteAsync(x, DeleteMode.Soft)` |
+  | `DeleteAsync(x, forceDelete: true)` / `DeleteAsync(x, true)` | `DeleteAsync(x)` |
+  | `DeleteAsync(x)` on any other entity | unchanged |
+  | `DeleteRangeAsync()` (always hard) | unchanged; `DeleteRangeAsync(DeleteMode.Soft)` is new |
+
+  Calls that pass `forceDelete`, by name or by position, no longer compile. **`DeleteAsync(x)` on an `ISoftDeletable`
+  entity still compiles and now removes the row**: search for `DeleteAsync(` on those entities and add
+  `DeleteMode.Soft` where the row should stay.
 - **Unused public types are removed**: `Context<TContext>`, `IContext<TContext>`, `IContextBase` and `ContextBase`
   (and the `Context<TContext>` service `AddDbSqlServer` registered), `RepositoryAttribute`, and the
   `Zonit.Extensions.Databases.Accessors` namespace with its source generators, which were never packed.

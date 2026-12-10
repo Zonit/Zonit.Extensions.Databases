@@ -165,7 +165,7 @@ public sealed class EditDeleteTrackingTests : IDisposable
 
         RenameConcurrently(factory, "Renamed");
 
-        Assert.True(await repository.DeleteAsync(post));
+        Assert.True(await repository.DeleteAsync(post, DeleteMode.Soft));
 
         var row = await ReadPostAsync();
         Assert.NotNull(row.DeletedAt);
@@ -179,7 +179,7 @@ public sealed class EditDeleteTrackingTests : IDisposable
         var repository = new PostRepository(CreateFactory());
         var post = await LoadPostWithCommentAuthorsAsync(repository);
 
-        Assert.True(await repository.DeleteAsync(post));
+        Assert.True(await repository.DeleteAsync(post, DeleteMode.Soft));
 
         Assert.NotNull((await ReadPostAsync()).DeletedAt);
     }
@@ -189,7 +189,7 @@ public sealed class EditDeleteTrackingTests : IDisposable
     {
         var repository = new PostRepository(CreateFactory(QueryTrackingBehavior.NoTracking));
 
-        Assert.True(await repository.DeleteAsync(PostId));
+        Assert.True(await repository.DeleteAsync(PostId, DeleteMode.Soft));
 
         Assert.NotNull((await ReadPostAsync()).DeletedAt);
         Assert.All(PostUpdates(), sql => Assert.DoesNotContain("\"Title\"", sql, StringComparison.Ordinal));
@@ -200,7 +200,7 @@ public sealed class EditDeleteTrackingTests : IDisposable
     {
         var factory = CreateFactory(QueryTrackingBehavior.NoTracking);
         var repository = new PostRepository(factory);
-        await repository.DeleteAsync(PostId);
+        await repository.DeleteAsync(PostId, DeleteMode.Soft);
         _commands.Clear();
 
         Assert.True(await repository.RestoreAsync(PostId));
@@ -218,7 +218,7 @@ public sealed class EditDeleteTrackingTests : IDisposable
         var repository = new PostRepository(CreateFactory());
         var post = await LoadPostWithCommentAuthorsAsync(repository);
 
-        Assert.True(await repository.DeleteAsync(post, forceDelete: true));
+        Assert.True(await repository.DeleteAsync(post));
 
         await using var db = await CreateFactory().CreateDbContextAsync();
         Assert.False(await db.Posts.IgnoreQueryFilters().AnyAsync());
@@ -232,7 +232,7 @@ public sealed class EditDeleteTrackingTests : IDisposable
         var repository = new PostRepository(CreateFactory());
         var post = (await repository.GetByIdAsync(PostId))!;
 
-        Assert.True(await repository.DeleteAsync(post, forceDelete: true));
+        Assert.True(await repository.DeleteAsync(post));
 
         await using var db = await CreateFactory().CreateDbContextAsync();
         Assert.False(await db.Posts.IgnoreQueryFilters().AnyAsync());
