@@ -5,7 +5,6 @@ using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
-using Zonit.Extensions.Databases.Accessors;
 using Zonit.Extensions.Databases.SqlServer.Extensions;
 
 namespace Zonit.Extensions.Databases.SqlServer;
@@ -576,22 +575,8 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
             }
         }
 
-        // AOT-safe: Use generated accessor instead of GetProperty reflection
-        var accessor = EntityAccessorRegistry.GetAccessor<TEntity>();
         var propertyName = memberExpr.Member.Name;
-        System.Diagnostics.Debug.WriteLine($"[ApplyExtensionAsync] PropertyName: {propertyName}, Accessor: {(accessor != null ? "Found" : "NULL - using reflection fallback")}");
-
-        // Try generated accessor first, fallback to reflection if not available
-        System.Reflection.PropertyInfo? propertyInfo;
-        if (accessor is not null)
-        {
-            propertyInfo = accessor.GetPropertyInfo(propertyName);
-        }
-        else
-        {
-            // Fallback: when source generator is not available (e.g. project references)
-            propertyInfo = typeof(TEntity).GetProperty(propertyName);
-        }
+        var propertyInfo = typeof(TEntity).GetProperty(propertyName);
 
         if (propertyInfo is null)
         {
@@ -601,28 +586,11 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
         System.Diagnostics.Debug.WriteLine($"[ApplyExtensionAsync] PropertyInfo found: {propertyInfo.PropertyType.Name}");
 
-        // Get current value - use accessor or reflection fallback
-        object? currentValue;
-        if (accessor is not null)
-            currentValue = accessor.GetValue(entity, propertyName);
-        else
-            currentValue = propertyInfo.GetValue(entity);
-
-        if (currentValue is not null)
+        if (propertyInfo.GetValue(entity) is not null)
             return;
 
         // Get foreign key value
-        var foreignKeyName = propertyName + "Id";
-        object? foreignKeyValue;
-        if (accessor is not null)
-        {
-            foreignKeyValue = accessor.GetValue(entity, foreignKeyName);
-        }
-        else
-        {
-            var fkProperty = typeof(TEntity).GetProperty(foreignKeyName);
-            foreignKeyValue = fkProperty?.GetValue(entity);
-        }
+        var foreignKeyValue = typeof(TEntity).GetProperty(propertyName + "Id")?.GetValue(entity);
 
         // Handle both Guid and Guid? (nullable) foreign keys
         // Note: boxed Guid? with value becomes Guid, so 'is Guid' works for both
@@ -638,9 +606,9 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
         if (extensionService is null)
         {
-            // AOT-safe: Use generated ExtensionTypeResolver instead of GetInterfaces
-            var allExtensions = scope.ServiceProvider.GetServices<IDatabaseExtension>();
-            extensionService = ExtensionTypeResolver.FindExtension(allExtensions, propertyInfo.PropertyType);
+            var extensionInterface = typeof(IDatabaseExtension<>).MakeGenericType(propertyInfo.PropertyType);
+            extensionService = scope.ServiceProvider.GetServices<IDatabaseExtension>()
+                .FirstOrDefault(extensionInterface.IsInstanceOfType);
         }
 
         if (extensionService is null)
@@ -651,11 +619,7 @@ public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
         if (loadedValue is not null)
         {
-            // Set value using accessor or reflection fallback
-            if (accessor is not null)
-                accessor.SetValue(entity, propertyName, loadedValue);
-            else
-                propertyInfo.SetValue(entity, loadedValue);
+            propertyInfo.SetValue(entity, loadedValue);
         }
     }
 
