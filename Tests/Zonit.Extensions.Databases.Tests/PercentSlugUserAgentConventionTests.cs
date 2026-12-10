@@ -20,7 +20,7 @@ public class PercentSlugUserAgentConventionTests
 {
     private const string SqlServer = "Server=localhost;Database=ValueObjects;Trusted_Connection=True;TrustServerCertificate=True";
 
-    public static TheoryData<string> Registrations => [nameof(ConventionRateContext), nameof(LoopRateContext), nameof(BaseRateContext)];
+    public static TheoryData<string> Registrations => [nameof(ConventionRateContext), nameof(BaseRateContext)];
 
     [Theory]
     [MemberData(nameof(Registrations))]
@@ -136,7 +136,6 @@ public class PercentSlugUserAgentConventionTests
         nameof(OverrideRates.BeforeBaseContext),
         nameof(OverrideRates.AfterBaseContext),
         nameof(OverrideRates.ConventionContext),
-        nameof(OverrideRates.LoopContext),
     ];
 
     [Theory]
@@ -177,7 +176,6 @@ public class PercentSlugUserAgentConventionTests
         => registration switch
         {
             nameof(ConventionRateContext) => new ConventionRateContext(Options<ConventionRateContext>(configure)),
-            nameof(LoopRateContext) => new LoopRateContext(Options<LoopRateContext>(configure)),
             nameof(BaseRateContext) => new BaseRateContext(Options<BaseRateContext>(configure)),
             _ => throw new ArgumentOutOfRangeException(nameof(registration)),
         };
@@ -191,7 +189,6 @@ public class PercentSlugUserAgentConventionTests
             nameof(OverrideRates.BeforeBaseContext) => new OverrideRates.BeforeBaseContext(Options<OverrideRates.BeforeBaseContext>(SqlServerOptions)),
             nameof(OverrideRates.AfterBaseContext) => new OverrideRates.AfterBaseContext(Options<OverrideRates.AfterBaseContext>(SqlServerOptions)),
             nameof(OverrideRates.ConventionContext) => new OverrideRates.ConventionContext(Options<OverrideRates.ConventionContext>(SqlServerOptions)),
-            nameof(OverrideRates.LoopContext) => new OverrideRates.LoopContext(Options<OverrideRates.LoopContext>(SqlServerOptions)),
             _ => throw new ArgumentOutOfRangeException(nameof(registration)),
         };
     }
@@ -232,24 +229,6 @@ public class PercentSlugUserAgentConventionTests
             => configurationBuilder.UseZonitValueObjectConventions();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder) => MapRates(modelBuilder);
-    }
-
-    /// <summary>Configured by the property loop only (<c>UseZonitValueObjects</c> in OnModelCreating).</summary>
-    public class LoopRateContext(DbContextOptions<LoopRateContext> options) : DbContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
-        {
-            MapRates(modelBuilder);
-            modelBuilder.Entity<Rate>(e =>
-            {
-                e.Property(r => r.Commission);
-                e.Property(r => r.VatRate);
-                e.Property(r => r.Key);
-                e.Property(r => r.Agent);
-            });
-
-            modelBuilder.UseZonitValueObjects();
-        }
     }
 
     /// <summary>Both, as <see cref="DatabaseContextBase{TContext}"/> does.</summary>
@@ -307,16 +286,6 @@ public class PercentSlugUserAgentConventionTests
             {
                 MapRates(modelBuilder);
                 Configure(modelBuilder);
-            }
-        }
-
-        public class LoopContext(DbContextOptions<LoopContext> options) : DbContext(options)
-        {
-            protected override void OnModelCreating(ModelBuilder modelBuilder)
-            {
-                MapRates(modelBuilder);
-                Configure(modelBuilder);
-                modelBuilder.UseZonitValueObjects();
             }
         }
     }

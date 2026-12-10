@@ -777,6 +777,14 @@ Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10
   The result is an empty list when no rows match: remove `?? []`, `?? new List<T>()` and `is null` / `!= null` checks
   on it, and replace "not found" branches with `Count == 0`. A library compiled against 1.1.x still binds to the old
   methods, which now return an empty list.
+- **Unused public types are removed**: `Context<TContext>`, `IContext<TContext>`, `IContextBase` and `ContextBase`
+  (and the `Context<TContext>` service `AddDbSqlServer` registered), `RepositoryAttribute`, and the
+  `Zonit.Extensions.Databases.Accessors` namespace with its source generators, which were never packed.
+  `DbContextFactoryAdapter<TContext>` and `SqlServerQueryBuilder<TEntity>` are internal; `QueryBuilderBase`,
+  `QueryState`, `IncludeInfo` and `OrderingInfo` are infrastructure for provider packages, hidden from IntelliSense.
+- **`modelBuilder.UseZonitValueObjects()` is removed** (a compile error that names the replacement): call
+  `configurationBuilder.UseZonitValueObjectConventions()` in `ConfigureConventions`, which `DatabaseContextBase`
+  already does. Explicit configuration in `OnModelCreating` wins over the conventions.
 - **Startup migrations** work as in 1.1.4 (see [Upgrading from 1.1.3](#upgrading-from-113) when coming from
   an older 1.1.x): `Gated` is the default, and the obsolete `MigrationOptions.UseBackgroundMigration` and
   `AddDbMigrationSqlServer<TContext>(bool)` are removed; set `Mode` instead (`true` was `MigrationMode.Background`,

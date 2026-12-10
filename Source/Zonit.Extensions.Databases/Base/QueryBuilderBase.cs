@@ -9,6 +9,11 @@ namespace Zonit.Extensions.Databases;
 /// Implements all query interfaces and delegates execution to derived classes.
 /// </summary>
 /// <typeparam name="TEntity">The entity type being queried.</typeparam>
+/// <remarks>
+/// Infrastructure for the provider packages (<c>Zonit.Extensions.Databases.SqlServer</c>), not an API for applications:
+/// it may change in any release. Applications use <see cref="IDatabaseRepository{TEntity}"/> and the query interfaces.
+/// </remarks>
+[System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
 public abstract class QueryBuilderBase<TEntity> :
     IFilterableQuery<TEntity>,
     IOrderableQuery<TEntity>,

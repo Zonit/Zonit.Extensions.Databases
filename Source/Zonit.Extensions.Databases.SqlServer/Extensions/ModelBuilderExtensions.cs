@@ -202,161 +202,19 @@ public static class ModelBuilderExtensions
     }
 
     /// <summary>
-    /// Sets the value converter and column facets on every Zonit Value Object property already in the model.
+    /// Removed in 11.0: use <see cref="UseZonitValueObjectConventions"/> in <c>ConfigureConventions</c>.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// Prefer <see cref="UseZonitValueObjectConventions"/> in <c>ConfigureConventions</c> (what
-    /// <c>DatabaseContextBase</c> does). This method is not needed with it, and it is not called by
-    /// <c>DatabaseContextBase</c>.
-    /// </para>
-    /// <para>
-    /// This method only sees properties the model already contains (value objects are structs that EF Core cannot map
-    /// without a converter, so they must have been configured explicitly), and it overwrites the converter, max length
-    /// and precision configured on them before the call. <c>Percent</c>, <c>Slug</c> and <c>UserAgent</c> are the
-    /// exception: they are mapped with the convention configuration source, so explicit configuration of such a property
-    /// (a converter, a length, Unicode, a precision, a column type) wins, whether it is written before or after this call.
-    /// </para>
+    /// The property loop duplicated the conventions, overwrote explicit configuration made before it, and only saw
+    /// properties already in the model. <c>DatabaseContextBase</c> applies the conventions; a plain <c>DbContext</c> calls
+    /// <c>configurationBuilder.UseZonitValueObjectConventions()</c> in <c>ConfigureConventions</c>, and explicit
+    /// configuration in <c>OnModelCreating</c> wins over them.
     /// </remarks>
-    /// <param name="modelBuilder">The ModelBuilder instance.</param>
-    /// <returns>The ModelBuilder instance for chaining.</returns>
+    [Obsolete("UseZonitValueObjects is removed. Call configurationBuilder.UseZonitValueObjectConventions() in ConfigureConventions instead (DatabaseContextBase already does); explicit configuration in OnModelCreating wins over the conventions.", error: true)]
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public static ModelBuilder UseZonitValueObjects(this ModelBuilder modelBuilder)
-    {
-        // Configure Culture converter
-        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
-        {
-            foreach (var property in entityType.GetProperties())
-            {
-                if (property.ClrType == typeof(Culture))
-                {
-                    property.SetValueConverter(new CultureConverter());
-                    property.SetMaxLength(10);
-                }
-                else if (property.ClrType == typeof(Currency))
-                {
-                    property.SetValueConverter(new CurrencyConverter());
-                    property.SetMaxLength(Currency.MaxLength);
-                }
-                else if (property.ClrType == typeof(UrlSlug))
-                {
-                    property.SetValueConverter(new UrlSlugConverter());
-                    property.SetMaxLength(200);
-                }
-                else if (property.ClrType == typeof(Title))
-                {
-                    property.SetValueConverter(new TitleConverter());
-                    property.SetMaxLength(Title.MaxLength);
-                }
-                else if (property.ClrType == typeof(Description))
-                {
-                    property.SetValueConverter(new DescriptionConverter());
-                    property.SetMaxLength(Description.MaxLength);
-                }
-                else if (property.ClrType == typeof(Content))
-                {
-                    property.SetValueConverter(new ContentConverter());
-                    // Content uses nvarchar(max) - no length limit
-                }
-                else if (property.ClrType == typeof(Price))
-                {
-                    property.SetValueConverter(new PriceConverter());
-                    property.SetPrecision(19);
-                    property.SetScale(8);
-                }
-                else if (property.ClrType == typeof(Money))
-                {
-                    property.SetValueConverter(new MoneyConverter());
-                    property.SetPrecision(19);
-                    property.SetScale(8);
-                }
-                else if (property.ClrType == typeof(Url))
-                {
-                    property.SetValueConverter(new UrlConverter());
-                    property.SetMaxLength(2048); // Standard max URL length
-                }
-                else if (property.ClrType == typeof(Asset))
-                {
-                    property.SetValueConverter(new AssetBytesConverter());
-                    // Asset is stored as byte[] with embedded header
-                }
-                else if (property.ClrType == typeof(Color))
-                {
-                    property.SetValueConverter(new ColorConverter());
-                    property.SetMaxLength(100); // OKLCH format with alpha
-                }
-                else if (property.ClrType == typeof(FileSize))
-                {
-                    property.SetValueConverter(new FileSizeConverter());
-                    // FileSize stored as bigint (long bytes)
-                }
-                else if (property.ClrType == typeof(Schedule))
-                {
-                    property.SetValueConverter(new ScheduleConverter());
-                    property.SetMaxLength(Schedule.StorageSize); // 16 bytes binary
-                }
-                else if (property.ClrType == typeof(IpAddress))
-                {
-                    property.SetValueConverter(new IpAddressConverter());
-                    property.SetMaxLength(IpAddress.MaxLength); // varchar(45)
-                    property.SetIsUnicode(false);
-                }
-                else if (property.ClrType == typeof(Country))
-                {
-                    property.SetValueConverter(new CountryConverter());
-                    property.SetMaxLength(Country.MaxLength); // char(2)
-                    property.SetIsFixedLength(true);
-                    property.SetIsUnicode(false);
-                }
-                // Mapped since 1.1.5, by convention: explicit configuration of the property wins (see MapByConvention).
-                else if (property.ClrType == typeof(Percent) || property.ClrType == typeof(Percent?))
-                {
-                    MapByConvention(property, new PercentConverter(), static builder =>
-                    {
-                        builder.HasPrecision(Percent.Precision); // decimal(18,4)
-                        builder.HasScale(Percent.Scale);
-                    });
-                }
-                else if (property.ClrType == typeof(Slug))
-                {
-                    MapByConvention(property, new SlugConverter(), static builder =>
-                    {
-                        builder.HasMaxLength(Slug.MaxLength); // varchar(120)
-                        builder.IsUnicode(false);
-                    });
-                }
-                else if (property.ClrType == typeof(UserAgent))
-                {
-                    MapByConvention(property, new UserAgentConverter(), static builder =>
-                    {
-                        builder.HasMaxLength(UserAgent.MaxLength); // varchar(512)
-                        builder.IsUnicode(false);
-                    });
-                }
-            }
-        }
-
-        return modelBuilder;
-    }
-
-    /// <summary>
-    /// Maps a property of a value object added in 1.1.5 (<see cref="Percent"/>, <see cref="Slug"/>,
-    /// <see cref="UserAgent"/>) with the convention configuration source, so what the application configures
-    /// explicitly (a converter, a length, Unicode, a precision, a column type) wins, whether it is written before or
-    /// after <c>base.OnModelCreating</c>. A property that already has a converter, from
-    /// <see cref="UseZonitValueObjectConventions"/> or from the application, is left as it is.
-    /// </summary>
-    private static void MapByConvention(
-        IMutableProperty property,
-        ValueConverter converter,
-        Action<IConventionPropertyBuilder> configureColumn)
-    {
-        if (property.GetValueConverter() is not null || property.GetProviderClrType() is not null)
-            return;
-
-        var builder = ((IConventionProperty)property).Builder;
-        if (builder.HasConversion(converter) is not null)
-            configureColumn(builder);
-    }
+        => throw new NotSupportedException(
+            "UseZonitValueObjects is removed in 11.0: call configurationBuilder.UseZonitValueObjectConventions() in ConfigureConventions.");
 
     /// <summary>
     /// Adds the <see cref="SoftDeleteQueryFilter.Name"/> query filter (<c>DeletedAt == null</c>) to every

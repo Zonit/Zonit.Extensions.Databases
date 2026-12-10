@@ -34,7 +34,7 @@ namespace Zonit.Extensions.Databases.SqlServer;
 /// </remarks>
 [RequiresUnreferencedCode("EF Core and expression trees require unreferenced code.")]
 [RequiresDynamicCode("EF Core and expression trees require dynamic code generation.")]
-public sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
+internal sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     where TEntity : class
 {
     /// <summary>

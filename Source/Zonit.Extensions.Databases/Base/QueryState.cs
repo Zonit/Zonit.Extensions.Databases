@@ -6,6 +6,11 @@ namespace Zonit.Extensions.Databases;
 /// Stores the state of include operations for query building.
 /// Supports nested ThenInclude chains.
 /// </summary>
+/// <remarks>
+/// Infrastructure for the provider packages (<c>Zonit.Extensions.Databases.SqlServer</c>), not an API for applications:
+/// it may change in any release. Applications use <see cref="IDatabaseRepository{TEntity}"/> and the query interfaces.
+/// </remarks>
+[System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
 public sealed class IncludeInfo
 {
     /// <summary>
@@ -61,6 +66,11 @@ public sealed class IncludeInfo
 /// <summary>
 /// Stores ordering information for query building.
 /// </summary>
+/// <remarks>
+/// Infrastructure for the provider packages (<c>Zonit.Extensions.Databases.SqlServer</c>), not an API for applications:
+/// it may change in any release. Applications use <see cref="IDatabaseRepository{TEntity}"/> and the query interfaces.
+/// </remarks>
+[System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
 public sealed class OrderingInfo
 {
     /// <summary>
@@ -84,6 +94,11 @@ public sealed class OrderingInfo
 /// Used to implement fluent API without mutation.
 /// </summary>
 /// <typeparam name="TEntity">The entity type being queried.</typeparam>
+/// <remarks>
+/// Infrastructure for the provider packages (<c>Zonit.Extensions.Databases.SqlServer</c>), not an API for applications:
+/// it may change in any release. Applications use <see cref="IDatabaseRepository{TEntity}"/> and the query interfaces.
+/// </remarks>
+[System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
 public sealed record QueryState<TEntity> where TEntity : class
 {
     /// <summary>

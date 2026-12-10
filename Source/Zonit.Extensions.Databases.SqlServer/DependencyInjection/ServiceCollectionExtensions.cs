@@ -123,7 +123,6 @@ public static class ServiceCollectionExtensions
             services.AddDbMigrationSqlServerCore<TContext>(migrationOptions.Mode, migrationOptions.ExplicitAutoMigrate);
         }
 
-        services.AddScoped<Context<TContext>>();
         services.AddScoped<RepositoryContext<TContext>>();
 
         return services;

@@ -1,6 +1,8 @@
 ﻿namespace Zonit.Extensions.Databases;
 
-// TODO: Znaleźć wszystkie exception i je nazwać
+/// <summary>
+/// A database configuration or usage error reported by Zonit.Extensions.Databases.
+/// </summary>
 public class DatabaseException(string message) : Exception(message)
 {
     public string? Type { get; }

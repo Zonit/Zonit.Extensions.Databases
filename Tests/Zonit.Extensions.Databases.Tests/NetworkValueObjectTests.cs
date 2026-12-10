@@ -16,7 +16,7 @@ public class NetworkValueObjectTests
 {
     private const string SqlServer = "Server=localhost;Database=ValueObjects;Trusted_Connection=True;TrustServerCertificate=True";
 
-    public static TheoryData<string> Registrations => [nameof(ConventionVisitContext), nameof(LoopVisitContext)];
+    public static TheoryData<string> Registrations => [nameof(ConventionVisitContext)];
 
     [Theory]
     [MemberData(nameof(Registrations))]
@@ -97,7 +97,6 @@ public class NetworkValueObjectTests
         => registration switch
         {
             nameof(ConventionVisitContext) => new ConventionVisitContext(Options<ConventionVisitContext>(configure)),
-            nameof(LoopVisitContext) => new LoopVisitContext(Options<LoopVisitContext>(configure)),
             _ => throw new ArgumentOutOfRangeException(nameof(registration)),
         };
 
@@ -127,23 +126,6 @@ public class NetworkValueObjectTests
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
             => modelBuilder.Entity<Visit>().ToTable("Visits").Property(v => v.Id).ValueGeneratedNever();
-    }
-
-    /// <summary>Configured by the property loop only (<c>UseZonitValueObjects</c> in OnModelCreating).</summary>
-    public class LoopVisitContext(DbContextOptions<LoopVisitContext> options) : DbContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
-        {
-            modelBuilder.Entity<Visit>(e =>
-            {
-                e.ToTable("Visits");
-                e.Property(v => v.Id).ValueGeneratedNever();
-                e.Property(v => v.Ip);
-                e.Property(v => v.Country);
-            });
-
-            modelBuilder.UseZonitValueObjects();
-        }
     }
 
     /// <summary>Configured explicitly, exactly as Stand's Identity configures its columns.</summary>

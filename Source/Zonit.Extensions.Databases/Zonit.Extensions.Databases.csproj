@@ -3,7 +3,7 @@
 		<TargetFramework>net11.0</TargetFramework>
 		<PackageId>Zonit.Extensions.Databases</PackageId>
 		<Title>Zonit.Extensions.Databases</Title>
-		<Description>Core database repository library for .NET with fluent query API, DTO mapping, and external data extensions. Install provider packages (SqlServer, PostgreSql, MySql) separately.</Description>
+		<Description>Core database repository library for .NET with fluent query API, DTO mapping, and external data extensions. Install the provider package, Zonit.Extensions.Databases.SqlServer.</Description>
 		<PackageTags>Zonit;Repository;CRUD;Database;Extensions;DTO;DataAccess;EntityFramework;EFCore;FluentAPI</PackageTags>
 	</PropertyGroup>
 
