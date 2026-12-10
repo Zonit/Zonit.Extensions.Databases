@@ -39,6 +39,8 @@ The package major tracks .NET and EF Core:
 - **Extension Properties Convention** - Automatic in `DatabaseContextBase` (no manual call needed)
 - **Protected Context Access** - `CreateContextAsync()` and `ContextFactory` for custom queries
 - **Smart Delete** - Single `DeleteAsync()` method with automatic soft delete detection
+- **Soft-Delete Query Filter** - Soft-deleted rows are hidden by a named EF Core query filter; `WithDeleted()` / `OnlyDeleted()` per query
+- **Split Queries When Needed** - Queries that load collections are split; `AsSingleQuery()` / `AsSplitQuery()` per query
 - **Value Objects Support** - Automatic EF Core converters for `Title`, `Price`, `Culture`, etc.
 
 
@@ -114,14 +116,17 @@ internal class DatabaseContext(DbContextOptions<DatabaseContext> options)
         // Creates tables: [Zonit].[Examples.Blog], [Zonit].[Examples.User]
         modelBuilder.SetPrefix("Zonit", "Examples");
 
-        // Call base to enable:
-        // - Value Objects converters
-        // - Auto-ignore extension properties (configurable via AutoIgnoreExtensionProperties)
+        // Call base to auto-ignore extension properties (configurable via AutoIgnoreExtensionProperties).
+        // Value object converters and the soft-delete query filter are conventions (ConfigureConventions),
+        // so anything you configure yourself wins over them.
         base.OnModelCreating(modelBuilder);
     }
     
     // Optional: Disable auto-ignoring extension properties
     // protected override bool AutoIgnoreExtensionProperties => false;
+
+    // Optional: Return soft-deleted rows from every query (no soft-delete query filter)
+    // protected override bool EnableSoftDeleteFilter => false;
 }
 ```
 
@@ -193,6 +198,30 @@ var page = await repo
 var count = await repo.CountAsync();
 var exists = await repo.Where(x => x.Title == "Test").AnyAsync();
 ```
+
+### Single and Split Queries
+
+A query that loads a collection (an `Include` of a collection at any depth, or a collection in a `Select`) runs as a
+[split query](https://learn.microsoft.com/en-us/ef/core/querying/single-split-queries): one SQL statement for the blogs
+and one per collection, instead of JOINs that repeat every blog column for each comment. Other queries are a single
+statement either way. If your context sets `UseQuerySplittingBehavior(...)`, that setting is used instead.
+
+Choose per query:
+
+```csharp
+// One statement with JOINs: a consistent snapshot
+var blog = await repo.Include(x => x.Comments).AsSingleQuery().GetFirstAsync();
+
+// Split even when the context defaults to single queries
+var blogs = await repo.Include(x => x.Comments).AsSplitQuery().GetListAsync();
+```
+
+Since EF Core 11 a split query throws `DbQueryConcurrencyException` when the rows change between its statements so
+that they can no longer be matched (EF Core 10 silently returned empty collections). The read methods (`GetAsync`,
+`GetFirstAsync`, `GetListAsync`, `SelectAsync`, `AnyAsync`, `CountAsync`) then run the query once more on a new
+context, as the [EF Core documentation](https://learn.microsoft.com/en-us/ef/core/what-is-new/ef-core-11.0/breaking-changes)
+recommends, and throw if it fails again. For a query that keeps failing on frequently changing data, use
+`AsSingleQuery()`.
 
 
 ## :gear: CRUD Operations
@@ -301,6 +330,55 @@ await repo.RestoreAsync(blogId);
 | Implements `ISoftDeletable` | Soft delete (sets `DeletedAt`, calls `OnSoftDelete()`) | Hard delete (removes from DB) |
 | Does NOT implement `ISoftDeletable` | Hard delete | Hard delete |
 
+### Soft-Deleted Rows Are Hidden
+
+A context deriving from `DatabaseContextBase` adds a named [query filter](https://learn.microsoft.com/en-us/ef/core/querying/filters),
+`"SoftDelete"` (`SoftDeleteQueryFilter.Name`, `DeletedAt == null`), to every `ISoftDeletable` entity. Soft-deleted rows
+disappear from every query on that context: the fluent API, `GetByIdAsync`, `UpdateAsync(id, ...)`, included
+collections and your own EF Core queries.
+
+```csharp
+var active  = await repo.GetListAsync();                         // not deleted
+var all     = await repo.AsQuery().WithDeleted().GetListAsync(); // deleted too
+var deleted = await repo.AsQuery().OnlyDeleted().GetListAsync(); // deleted only
+
+// Purge rows soft-deleted more than 30 days ago
+var cutoff = DateTimeOffset.UtcNow.AddDays(-30);
+await repo.AsQuery().OnlyDeleted().Where(x => x.DeletedAt < cutoff).DeleteRangeAsync();
+
+// Your own EF Core query: bypass only this filter, keep your other named filters
+await using var context = await CreateContextAsync();
+var rows = await context.Blogs.IgnoreQueryFilters([SoftDeleteQueryFilter.Name]).ToListAsync();
+```
+
+`WithDeleted()` and `OnlyDeleted()` bypass the filter for the whole query, so included collections contain
+soft-deleted rows too. Your other query filters keep applying.
+
+| Method | Soft-deleted rows |
+|--------|-------------------|
+| Reads (`GetListAsync`, `GetFirstAsync`, `SelectAsync`, `CountAsync`, `AnyAsync`, `GetByIdAsync`), `UpdateAsync(id, ...)` | Hidden; the fluent reads take `WithDeleted()` / `OnlyDeleted()` |
+| `UpdateRangeAsync` | Same as the fluent reads |
+| `RestoreAsync` | Found and restored |
+| `DeleteAsync(id, forceDelete: true)` | Found and removed |
+| `DeleteAsync(id)` | Found; returns `false` and keeps `DeletedAt` |
+| `UpsertAsync` | Found and overwritten, `DeletedAt` included (a `null` one restores the row) |
+| `DeleteRangeAsync` | Deleted with the other matching rows (a permanent delete); `OnlyDeleted()` limits it to them |
+
+The methods that find soft-deleted rows ignore only the `"SoftDelete"` filter: a tenant filter still applies, so
+`RestoreAsync` cannot restore a row of another tenant.
+
+- **Opt out** for a whole context with `protected override bool EnableSoftDeleteFilter => false;`. To change the
+  filter for one entity, configure your own under the same name; it is kept instead of the library's:
+  `modelBuilder.Entity<Blog>().HasQueryFilter(SoftDeleteQueryFilter.Name, b => true);`
+- **Plain `DbContext`**: add the filter in `ConfigureConventions` with `configurationBuilder.UseZonitSoftDeleteFilter();`.
+- **Unnamed filters**: EF Core cannot combine an unnamed filter (`HasQueryFilter(b => ...)`) with named ones, so an
+  entity that has one gets no soft-delete filter. Add `b.DeletedAt == null` to it, or make it a named filter.
+- **Inheritance**: EF Core puts filters on the root type only, so the root of a hierarchy must implement `ISoftDeletable`.
+- **Required navigations**: querying comments with `Include(c => c.Blog)`, where `Blog` is a soft-deletable required
+  principal, uses an inner join, so the comments of a soft-deleted blog drop out of the result. EF Core logs
+  `PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning` for such relationships; make the navigation
+  optional or give the dependent a matching filter.
+
 
 ## :bulb: Extension Properties
 
@@ -333,11 +411,13 @@ Console.WriteLine(blog.User?.Name); // "Loaded from API"
 
 ## :package: Value Objects Support
 
-Inherit from `DatabaseContextBase<T>` to automatically enable EF Core converters:
+Inherit from `DatabaseContextBase<T>` to automatically enable EF Core converters (on a plain `DbContext`, call
+`configurationBuilder.UseZonitValueObjectConventions()` in `ConfigureConventions`):
 
 | Value Object | Database Type | Max Length | Use Case |
 |-------------|---------------|------------|----------|
 | `Culture` | `NVARCHAR(10)` | 10 | Language codes (en-US, pl-PL) |
+| `Currency` | `NVARCHAR(10)` | 10 | Currency codes (USD, PLN) |
 | `UrlSlug` | `NVARCHAR(200)` | 200 | SEO-friendly URLs |
 | `Title` | `NVARCHAR(60)` | 60 | Page/content titles |
 | `Description` | `NVARCHAR(160)` | 160 | Meta descriptions |
@@ -347,13 +427,15 @@ Inherit from `DatabaseContextBase<T>` to automatically enable EF Core converters
 | `Money` | `DECIMAL(19,8)` | - | Balances, transactions (can be negative) |
 | `Color` | `NVARCHAR(100)` | 100 | Colors in OKLCH format |
 | `Asset` | `VARBINARY(MAX)` | - | Files with metadata |
-| `IpAddress` (net10.0 only) | `VARCHAR(45)` | 45 | IPv4 / IPv6 in canonical text form |
-| `Country` (net10.0 only) | `CHAR(2)` | 2 | ISO 3166-1 alpha-2 codes (PL, DE) |
-| `Percent` (net10.0 only, 1.1.5) | `DECIMAL(18,4)` | - | Percentages in percent units (VAT, commission, change) |
-| `Slug` (net10.0 only, 1.1.5) | `VARCHAR(120)` | 120 | Validated keys and references (`brent-crude`) |
-| `UserAgent` (net10.0 only, 1.1.5) | `VARCHAR(512)` | 512 | Normalized `User-Agent` header |
+| `FileSize` | `BIGINT` | - | Sizes in bytes |
+| `Schedule` | `VARBINARY(20)` | 20 | Recurring schedules |
+| `IpAddress` | `VARCHAR(45)` | 45 | IPv4 / IPv6 in canonical text form |
+| `Country` | `CHAR(2)` | 2 | ISO 3166-1 alpha-2 codes (PL, DE) |
+| `Percent` | `DECIMAL(18,4)` | - | Percentages in percent units (VAT, commission, change) |
+| `Slug` | `VARCHAR(120)` | 120 | Validated keys and references (`brent-crude`) |
+| `UserAgent` | `VARCHAR(512)` | 512 | Normalized `User-Agent` header |
 
-`IpAddress`, `Country`, `Percent`, `Slug` and `UserAgent` come from the net10-only `Zonit.Extensions` 10.0 line, so their conventions exist only in the net10.0 build. Their reads never fail the query:
+Reads of `IpAddress`, `Country`, `Percent`, `Slug` and `UserAgent` never fail the query:
 
 - `IpAddress`, `Country` and `Slug`: a stored value that does not parse, including a `CHAR(2)` column's padded empty value, reads as `Empty`. A `Slug` is never repaired: `"Gold"` reads as `Empty`, not as `"gold"`.
 - `UserAgent` reads through `UserAgent.FromHeader`, so a raw header stored before the column held a `UserAgent` is normalized instead of rejected.
@@ -361,7 +443,7 @@ Inherit from `DatabaseContextBase<T>` to automatically enable EF Core converters
 
 #### Overriding a convention, keeping an existing column
 
-Explicit configuration of a `Percent`, `Slug` or `UserAgent` property wins over its convention, whether it is written before or after `base.OnModelCreating(modelBuilder)`. When you switch a property that already has a column to one of these types, keep the column as it is through explicit configuration. Do not let a migration convert it: altering the column rewrites every existing row (and `nvarchar` → `varchar` loses characters outside the column's code page).
+Explicit configuration of a value-object property wins over its convention, whether it is written before or after `base.OnModelCreating(modelBuilder)`. When you switch a property that already has a column to one of these types, keep the column as it is through explicit configuration. Do not let a migration convert it: altering the column rewrites every existing row (and `nvarchar` → `varchar` loses characters outside the column's code page).
 
 ```csharp
 // Affiliations: Click.UserAgent stays nvarchar(max)
@@ -374,7 +456,7 @@ modelBuilder.Entity<Session>().Property(s => s.UserAgent).IsUnicode();
 modelBuilder.Entity<Affiliate>().Property(a => a.Commission).HasPrecision(5, 2);
 ```
 
-`dotnet ef migrations has-pending-model-changes` then reports no change for those columns. The value objects mapped before 1.1.5 (`Title`, `Url`, `IpAddress`, `Country`, ...) keep their precedence: `DatabaseContextBase` re-applies their conventions over configuration written before the base call, so configure those after it.
+`dotnet ef migrations has-pending-model-changes` then reports no change for those columns.
 
 `Url` reads absolute and relative URLs back as stored, with the rule `Url.TryCreate(value, allowRelative: true, ...)` applies; a stored value that does not parse reads as `Url.Empty` instead of failing the query. Up to 1.1.4 a relative URL, which `Url.TryCreate`, the implicit conversion from `string` and the JSON reader accept, failed the query on read.
 
@@ -388,6 +470,9 @@ public class Article
 }
 ```
 
+These are conventions, so your own configuration of a property wins, for example
+`modelBuilder.Entity<Article>().Property(x => x.Title).HasMaxLength(100);`.
+
 
 ## :wrench: Service Registration
 
@@ -399,6 +484,47 @@ builder.Services.AddDbSqlServer<DatabaseContext>();
 // Register repository - IServiceProvider is optional now!
 builder.Services.AddTransient<IBlogRepository, BlogRepository>();
 ```
+
+### Connection Settings
+
+`AddDbSqlServer` reads the `Database` configuration section (`DatabaseOptions`):
+
+```json
+{
+  "Database": {
+    "Server": "localhost",
+    "Port": 1433,
+    "Name": "MyApp",
+    "User": "app",
+    "Password": "<password>",
+    "Parameters": "Encrypt=True;TrustServerCertificate=True",
+    "CompatibilityLevel": 150
+  }
+}
+```
+
+- The connection string is built with `SqlConnectionStringBuilder`, so a password containing `;` or quotes works. A
+  `Port` other than 1433 is added as `Server,Port`. The keywords in `Parameters` are applied last and override the
+  values above; an unknown keyword fails at startup.
+- `Raw` takes a complete connection string; the other connection settings are then ignored.
+- `CompatibilityLevel`: EF Core 11 generates SQL for SQL Server 2022 (compatibility level 160) by default, for example
+  `GREATEST`/`LEAST` for `Math.Max`/`Math.Min`. On SQL Server 2019, or a database kept at a lower level, set it (for
+  example `150`). Leave it out to use EF Core's default.
+- The settings are read once, when the DbContext options are built: a change needs a restart.
+
+Other SQL Server provider options go in a second delegate. It runs after the `Database` settings, so a
+`UseCompatibilityLevel` there wins over `CompatibilityLevel`:
+
+```csharp
+builder.Services.AddDbSqlServer<DatabaseContext>(
+    migration => { },  // migration options, see Migrations below
+    sql => sql.EnableRetryOnFailure().CommandTimeout(60));
+```
+
+**Microsoft Entra ID**: EF Core 11 uses Microsoft.Data.SqlClient 7, which moved Entra ID authentication into a separate
+package. With `Authentication=Active Directory Default` (or `Managed Identity`, `Interactive`, `Service Principal`) in
+`Parameters` or `Raw`, add the `Microsoft.Data.SqlClient.Extensions.Azure` package to your application.
+`Active Directory Password` is obsolete.
 
 The connection settings are read from the `Database` section when they are first used, so registration does not
 depend on the order of your `builder.Services` calls. A missing `Database` section throws `DatabaseException`
@@ -504,19 +630,48 @@ If the host uses ASP.NET Core health checks (`builder.Services.AddHealthChecks()
 - Code that finds the library's `MigrationEvent<TContext>` hosted services by type name, to migrate before startup, finds them only in `Background` mode. In `Gated` mode it finds nothing and no longer holds up startup; the gate keeps the app off the old schema instead.
 
 
-## :arrow_up: Upgrading to 1.1.5
+## :arrow_up: Upgrading to 11.0
 
-1.1.5 is a patch release. These changes can affect an existing app:
+Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10.0`.
+
+- **Soft-deleted rows are hidden** in contexts deriving from `DatabaseContextBase` (see
+  [Soft-Deleted Rows Are Hidden](#soft-deleted-rows-are-hidden)): reads and `GetByIdAsync` no longer return them, and
+  `DeleteAsync(id)` returns `false` for a row that is already soft-deleted. Use `WithDeleted()` where you need them,
+  or `EnableSoftDeleteFilter => false` to keep the old behavior.
+- `RestoreAsync` throws `InvalidOperationException` for an entity that does not implement `ISoftDeletable` before it
+  queries, and no longer ignores your other query filters.
+- **Value-object configuration**: `DatabaseContextBase` used to overwrite your own `HasMaxLength`/`HasPrecision` on a
+  value-object property; it now applies, so the next migration may change those columns.
+- **Split queries**: only queries that load a collection are split, and the context's `UseQuerySplittingBehavior` is
+  respected. A split query can throw `DbQueryConcurrencyException` (see
+  [Single and Split Queries](#single-and-split-queries)).
+- **Compatibility level 160** is EF Core 11's default: set `Database:CompatibilityLevel` on SQL Server 2019.
+- **Connection string**: `Raw` and `Port` are now used, and an invalid keyword in `Parameters` fails at startup.
+- **Microsoft.Data.SqlClient 7**: Entra ID authentication needs `Microsoft.Data.SqlClient.Extensions.Azure`.
+- `IFilterableQuery<TEntity>` has new members (`AsSingleQuery`, `AsSplitQuery`, `WithDeleted`, `OnlyDeleted`), which
+  a custom implementation must add.
+
+EF Core 11 changes that concern your own code rather than this library (see the
+[EF Core 11 breaking changes](https://learn.microsoft.com/en-us/ef/core/what-is-new/ef-core-11.0/breaking-changes)):
+
+- The `EFOptimizeContext` MSBuild property is removed; use `EFScaffoldModelStage` and `EFPrecompileQueriesStage`
+  (`build` or `publish`).
+- Owned JSON collections without a key (`OwnsMany(..., b => b.ToJson())`) are obsolete and log
+  `OwnedEntityMappedToJsonCollectionWarning`; map them with `ComplexCollection(..., b => b.ToJson())` or give the owned
+  type a key. The library maps none.
+- New migrations get class names with the migration ID (`_20261118152232_AddBlog`), and the EF tools packages no longer
+  bring in `Microsoft.EntityFrameworkCore.Design`: reference it in the project you run `dotnet ef` against.
+
+### Coming from 1.1.4 or earlier
+
+11.0 includes the 1.1.5 changes:
 
 - **Bulk operations honour ordering and paging.** `DeleteRangeAsync` and `UpdateRangeAsync` affect the rows `GetListAsync` would return; up to 1.1.4 they ignored `OrderBy`, `Skip` and `Take` and affected every matching row. See [Bulk Update and Delete](#bulk-update-and-delete).
 - **Real navigations are no longer ignored.** `IgnoreExtensionProperties` keeps an `X` + `XId` pair whose type the app maps (a `DbSet`, explicit configuration, an owned type). If your model has one, EF Core reports pending model changes: add a migration for the new foreign key, or keep the old mapping with `[NotMapped]`. See [Entity Model](#2-entity-model-no-notmapped-needed).
 - **No registration-time failure.** A missing `Database` section throws `DatabaseException` when the host starts (or at the first database use) instead of inside `AddDbSqlServer`, and no second service provider is built.
 - **EF Core command logs follow your logging configuration.** The Release build no longer forces `Microsoft.EntityFrameworkCore.Database.Command` to `Warning`. To keep the old quiet logs, set that category to `Warning` under `Logging:LogLevel`. See [Logging](#logging).
 - **`Url` reads relative URLs.** A stored relative URL reads back as stored instead of failing the query; a value that does not parse reads as `Url.Empty`.
-- **Security (net10.0):** the SqlServer package depends on `System.Security.Cryptography.Pkcs` 10.0.16; SqlClient's own 9.0.4 has GHSA-846f-f764-76mx (high) and GHSA-2fmv-rv2c-59x7.
-- **net10.0:** depends on `Zonit.Extensions` 10.0.0-preview.29 and maps `Percent` (`decimal(18,4)`), `Slug` (`varchar(120)`) and `UserAgent` (`varchar(512)`). A property switched to one of these types keeps an existing column through explicit configuration. See Value Objects Support above.
-
-net8.0 and net9.0 still depend on `Zonit.Extensions` 0.2.12.
+- **New value objects mapped:** `Percent` (`decimal(18,4)`), `Slug` (`varchar(120)`) and `UserAgent` (`varchar(512)`). A property switched to one of these types keeps an existing column through explicit configuration.
 
 
 ## :information_source: For more examples
