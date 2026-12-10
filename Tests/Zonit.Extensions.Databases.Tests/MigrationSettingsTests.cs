@@ -151,50 +151,6 @@ public class MigrationSettingsTests
         Assert.Equal(MigrationMode.Background, ModeOf(migration));
     }
 
-    // === Obsolete bool (1.1.3 API): an explicit per-context Background / Blocking ===
-
-#pragma warning disable CS0618 // Testing the obsolete API on purpose.
-    [Theory]
-    [InlineData(true, MigrationMode.Background)]
-    [InlineData(false, MigrationMode.Blocking)]
-    public void ObsoleteUseBackgroundMigration_MapsToAnExplicitMode(bool useBackgroundMigration, MigrationMode expected)
-    {
-        // The global value is the other mode, so the result shows the bool is an explicit per-context value.
-        var global = expected == MigrationMode.Background ? MigrationMode.Blocking : MigrationMode.Background;
-
-        var viaOptions = ResolvedMode(services => services
-            .ConfigureDatabaseMigrations(o => o.Mode = global)
-            .AddDbSqlServer<BlogDbContext>(o => o.UseBackgroundMigration = useBackgroundMigration));
-
-        var viaOverload = ResolvedMode(services => services
-            .ConfigureDatabaseMigrations(o => o.Mode = global)
-            .AddDbSqlServer<BlogDbContext>()
-            .AddDbMigrationSqlServer<BlogDbContext>(useBackgroundMigration));
-
-        Assert.Equal(expected, viaOptions);
-        Assert.Equal(expected, viaOverload);
-    }
-
-    [Fact]
-    public void ObsoleteUseBackgroundMigration_ReadsFalseOnlyForBlocking()
-    {
-        var options = new MigrationOptions();
-        Assert.True(options.UseBackgroundMigration);
-
-        options.Mode = MigrationMode.Blocking;
-        Assert.False(options.UseBackgroundMigration);
-
-        options.Mode = MigrationMode.Gated;
-        Assert.True(options.UseBackgroundMigration);
-
-        options.UseBackgroundMigration = false;
-        Assert.Equal(MigrationMode.Blocking, options.Mode);
-
-        options.UseBackgroundMigration = true;
-        Assert.Equal(MigrationMode.Background, options.Mode);
-    }
-#pragma warning restore CS0618
-
     // === Helpers ===
 
     private static void Register(

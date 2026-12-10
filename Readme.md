@@ -27,7 +27,7 @@ The package major tracks .NET and EF Core:
 | Package line | Target | EF Core | Zonit.Extensions |
 |---|---|---|---|
 | 11.x | `net11.0` | 11 | 11.x |
-| 1.1.x | `net8.0`, `net9.0`, `net10.0` | 8 / 9 / 10 | 0.2.x |
+| 1.1.x | `net8.0`, `net9.0`, `net10.0` | 8 / 9 / 10 | 0.2.x (`net10.0` from 1.1.4: 10.0 preview) |
 
 
 ## :rocket: Features
@@ -667,7 +667,7 @@ If the host uses ASP.NET Core health checks (`builder.Services.AddHealthChecks()
 #### Upgrading from 1.1.3
 
 - The default changed from background migration to `Gated`. To keep the old behaviour, set `Mode = MigrationMode.Background`, per context or globally.
-- `MigrationOptions.UseBackgroundMigration` and `AddDbMigrationSqlServer<TContext>(bool)` are obsolete and will be removed in 11.0.0. `true` means `MigrationMode.Background` and `false` means `MigrationMode.Blocking`, set for that context.
+- `MigrationOptions.UseBackgroundMigration` and `AddDbMigrationSqlServer<TContext>(bool)` were obsolete in 1.1.4 and are removed in 11.0.0. Replace `true` with `Mode = MigrationMode.Background` and `false` with `Mode = MigrationMode.Blocking`, set for that context (or `AddDbMigrationSqlServer<TContext>(MigrationMode)`).
 - Code that finds the library's `MigrationEvent<TContext>` hosted services by type name, to migrate before startup, finds them only in `Background` mode. In `Gated` mode it finds nothing and no longer holds up startup; the gate keeps the app off the old schema instead.
 
 
@@ -675,6 +675,10 @@ If the host uses ASP.NET Core health checks (`builder.Services.AddHealthChecks()
 
 Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10.0`.
 
+- **Startup migrations** work as in 1.1.4 (see [Upgrading from 1.1.3](#upgrading-from-113) when coming from
+  an older 1.1.x): `Gated` is the default, and the obsolete `MigrationOptions.UseBackgroundMigration` and
+  `AddDbMigrationSqlServer<TContext>(bool)` are removed; set `Mode` instead (`true` was `MigrationMode.Background`,
+  `false` was `MigrationMode.Blocking`).
 - **Soft-deleted rows are hidden** in contexts deriving from `DatabaseContextBase` (see
   [Soft-Deleted Rows Are Hidden](#soft-deleted-rows-are-hidden)): reads and `GetByIdAsync` no longer return them, and
   `DeleteAsync(id)` returns `false` for a row that is already soft-deleted. Use `WithDeleted()` where you need them,

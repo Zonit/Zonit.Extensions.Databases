@@ -294,7 +294,6 @@ public static class ModelBuilderExtensions
                     property.SetValueConverter(new ScheduleConverter());
                     property.SetMaxLength(Schedule.StorageSize); // 16 bytes binary
                 }
-#if NET10_0_OR_GREATER
                 else if (property.ClrType == typeof(IpAddress))
                 {
                     property.SetValueConverter(new IpAddressConverter());
@@ -333,14 +332,12 @@ public static class ModelBuilderExtensions
                         builder.IsUnicode(false);
                     });
                 }
-#endif
             }
         }
 
         return modelBuilder;
     }
 
-#if NET10_0_OR_GREATER
     /// <summary>
     /// Maps a property of a value object added in 1.1.5 (<see cref="Percent"/>, <see cref="Slug"/>,
     /// <see cref="UserAgent"/>) with the convention configuration source, so what the application configures
@@ -360,7 +357,6 @@ public static class ModelBuilderExtensions
         if (builder.HasConversion(converter) is not null)
             configureColumn(builder);
     }
-#endif
 
     /// <summary>
     /// Adds the <see cref="SoftDeleteQueryFilter.Name"/> query filter (<c>DeletedAt == null</c>) to every
@@ -463,7 +459,6 @@ public static class ModelBuilderExtensions
             .HaveMaxLength(Schedule.StorageSize);
         // Schedule stored as varbinary(16)
 
-#if NET10_0_OR_GREATER
         configurationBuilder
             .Properties<IpAddress>()
             .HaveConversion<IpAddressConverter>()
@@ -500,7 +495,6 @@ public static class ModelBuilderExtensions
             .HaveMaxLength(UserAgent.MaxLength)
             .AreUnicode(false);
         // UserAgent stored as varchar(512)
-#endif
     }
 }
 
@@ -700,9 +694,8 @@ public class ScheduleConverter : ValueConverter<Schedule, byte[]>
     }
 }
 
-#if NET10_0_OR_GREATER
 /// <summary>
-/// Value converter for <see cref="IpAddress"/> (net10.0 only). Stores the canonical text form, mapped to
+/// Value converter for <see cref="IpAddress"/>. Stores the canonical text form, mapped to
 /// <c>varchar(45)</c>. Reads leniently: a value that does not parse (or is empty) reads as
 /// <see cref="IpAddress.Empty"/> instead of failing the query.
 /// </summary>
@@ -720,7 +713,7 @@ public class IpAddressConverter : ValueConverter<IpAddress, string>
 }
 
 /// <summary>
-/// Value converter for <see cref="Country"/> (net10.0 only). Stores the ISO 3166-1 alpha-2 code, mapped to
+/// Value converter for <see cref="Country"/>. Stores the ISO 3166-1 alpha-2 code, mapped to
 /// <c>char(2)</c>. Reads leniently: an unknown or invalid code reads as <see cref="Country.Empty"/> instead of failing
 /// the query. An empty value comes back from a <c>char(2)</c> column padded to two spaces; that also reads as
 /// <see cref="Country.Empty"/>.
@@ -739,7 +732,7 @@ public class CountryConverter : ValueConverter<Country, string>
 }
 
 /// <summary>
-/// Value converter for <see cref="Percent"/> (net10.0 only). Stores <see cref="Percent.Value"/> (percent units),
+/// Value converter for <see cref="Percent"/>. Stores <see cref="Percent.Value"/> (percent units),
 /// mapped to <c>decimal(18,4)</c> (<see cref="Percent.Precision"/>, <see cref="Percent.Scale"/>). Serves
 /// <c>Percent</c> and <c>Percent?</c> alike: EF Core never passes null to a converter, so a <c>Percent?</c> property is a
 /// NULL column, with no stand-in value. The constructor never throws; a value with more than 4 decimals is rounded.
@@ -755,7 +748,7 @@ public class PercentConverter : ValueConverter<Percent, decimal>
 }
 
 /// <summary>
-/// Value converter for <see cref="Slug"/> (net10.0 only). Stores the slug, mapped to <c>varchar(120)</c>. Reads
+/// Value converter for <see cref="Slug"/>. Stores the slug, mapped to <c>varchar(120)</c>. Reads
 /// leniently: a stored value that is not a valid slug (<c>"Gold"</c>, a trailing space) reads as
 /// <see cref="Slug.Empty"/> instead of failing the query; nothing is repaired.
 /// </summary>
@@ -773,7 +766,7 @@ public class SlugConverter : ValueConverter<Slug, string>
 }
 
 /// <summary>
-/// Value converter for <see cref="UserAgent"/> (net10.0 only). Stores the normalized header, mapped to
+/// Value converter for <see cref="UserAgent"/>. Stores the normalized header, mapped to
 /// <c>varchar(512)</c>. Reads through <see cref="UserAgent.FromHeader(string)"/>, which is lenient and idempotent:
 /// a normalized value comes back unchanged, and a raw header written before the column held a <c>UserAgent</c> is
 /// normalized instead of failing the query.
@@ -787,4 +780,3 @@ public class UserAgentConverter : ValueConverter<UserAgent, string>
     {
     }
 }
-#endif

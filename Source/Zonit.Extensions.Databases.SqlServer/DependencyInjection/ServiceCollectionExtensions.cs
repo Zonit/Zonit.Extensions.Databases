@@ -49,22 +49,6 @@ public sealed class MigrationOptions
     public MigrationMode? Mode { get; set; }
 
     /// <summary>
-    /// Obsolete: use <see cref="Mode"/>. Setting <see langword="true"/> sets <see cref="Mode"/> to
-    /// <see cref="MigrationMode.Background"/>, <see langword="false"/> to <see cref="MigrationMode.Blocking"/>.
-    /// </summary>
-    /// <remarks>
-    /// Reading it returns <see langword="false"/> only when <see cref="Mode"/> is <see cref="MigrationMode.Blocking"/>,
-    /// that is when startup waits for the migration. Before 1.1.4 the default was background migration; the default
-    /// is now <see cref="MigrationMode.Gated"/>. This property will be removed in 11.0.0.
-    /// </remarks>
-    [Obsolete("Use MigrationOptions.Mode instead: true maps to MigrationMode.Background, false to MigrationMode.Blocking. UseBackgroundMigration will be removed in 11.0.0.")]
-    public bool UseBackgroundMigration
-    {
-        get => Mode != MigrationMode.Blocking;
-        set => Mode = value ? MigrationMode.Background : MigrationMode.Blocking;
-    }
-
-    /// <summary>
     /// <see cref="AutoMigrate"/> if it was set on this instance.
     /// </summary>
     internal bool? ExplicitAutoMigrate => _autoMigrate;
@@ -104,7 +88,9 @@ public static class ServiceCollectionExtensions
     /// </summary>
     /// <typeparam name="TContext">The DbContext type.</typeparam>
     /// <param name="services">The service collection.</param>
-    /// <param name="configureMigration">Migration configuration.</param>
+    /// <param name="configureMigration">
+    /// Startup-migration settings of this context. Unset values follow <see cref="DatabaseMigrationOptions"/>.
+    /// </param>
     /// <param name="configureSqlServer">
     /// SQL Server provider configuration, for example <c>sql =&gt; sql.EnableRetryOnFailure()</c>,
     /// <c>sql.UseCompatibilityLevel(150)</c> or <c>sql.MigrationsAssembly("...")</c>. It runs after the options taken
@@ -295,29 +281,6 @@ public static class ServiceCollectionExtensions
         this IServiceCollection services,
         MigrationMode mode) where TContext : DbContext
         => services.AddDbMigrationSqlServerCore<TContext>(mode, autoMigrate: null);
-
-    /// <summary>
-    /// Obsolete: use <see cref="AddDbMigrationSqlServer{TContext}(IServiceCollection, MigrationMode)"/>.
-    /// <see langword="true"/> means <see cref="MigrationMode.Background"/>, <see langword="false"/>
-    /// <see cref="MigrationMode.Blocking"/>, set for this context.
-    /// </summary>
-    /// <param name="services">The service collection.</param>
-    /// <param name="useBackgroundMigration">
-    /// <see langword="true"/>: <see cref="MigrationMode.Background"/>. <see langword="false"/>:
-    /// <see cref="MigrationMode.Blocking"/>.
-    /// </param>
-    /// <returns>The service collection for chaining.</returns>
-    /// <remarks>
-    /// This overload will be removed in 11.0.0.
-    /// </remarks>
-    [Obsolete("Use AddDbMigrationSqlServer<TContext>(MigrationMode) instead: true maps to MigrationMode.Background, false to MigrationMode.Blocking. This overload will be removed in 11.0.0.")]
-    [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
-    public static IServiceCollection AddDbMigrationSqlServer<TContext>(
-        this IServiceCollection services,
-        bool useBackgroundMigration) where TContext : DbContext
-        => services.AddDbMigrationSqlServerCore<TContext>(
-            useBackgroundMigration ? MigrationMode.Background : MigrationMode.Blocking,
-            autoMigrate: null);
 
     [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
     private static IServiceCollection AddDbMigrationSqlServerCore<TContext>(
