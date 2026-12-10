@@ -39,7 +39,23 @@ public sealed class IncludeInfo
     /// <summary>
     /// Nested ThenInclude operations.
     /// </summary>
+    /// <remarks>
+    /// An <see cref="IncludeInfo"/> held by a <see cref="QueryState{TEntity}"/> can be shared by several queries built
+    /// from the same base, so the query builder never adds to this list after the node is in a state: ThenInclude
+    /// copies the path to the node instead.
+    /// </remarks>
     public List<IncludeInfo> ThenIncludes { get; } = [];
+
+    /// <summary>
+    /// Creates a copy of this node with the same expression and types and an empty <see cref="ThenIncludes"/> list.
+    /// </summary>
+    internal IncludeInfo CopyWithoutThenIncludes() => new()
+    {
+        Expression = Expression,
+        EntityType = EntityType,
+        PropertyType = PropertyType,
+        IsCollection = IsCollection
+    };
 }
 
 /// <summary>
@@ -128,6 +144,23 @@ public sealed record QueryState<TEntity> where TEntity : class
     public QueryState<TEntity> WithInclude(IncludeInfo include)
     {
         var newIncludes = new List<IncludeInfo>(Includes) { include };
+        return this with { Includes = newIncludes };
+    }
+
+    /// <summary>
+    /// Creates a new state in which <paramref name="replacement"/> takes the place of <paramref name="original"/>
+    /// (matched by reference) in <see cref="Includes"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><paramref name="original"/> is not one of <see cref="Includes"/>.</exception>
+    internal QueryState<TEntity> WithReplacedInclude(IncludeInfo original, IncludeInfo replacement)
+    {
+        var newIncludes = new List<IncludeInfo>(Includes);
+        var index = newIncludes.FindIndex(include => ReferenceEquals(include, original));
+
+        if (index < 0)
+            throw new InvalidOperationException("ThenInclude must follow an Include of the same query.");
+
+        newIncludes[index] = replacement;
         return this with { Includes = newIncludes };
     }
 

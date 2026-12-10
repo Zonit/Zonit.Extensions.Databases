@@ -61,6 +61,45 @@ public abstract class QueryBuilderBase<TEntity> :
         return new IncludableQueryWrapper<TEntity, TProperty>(builder, currentInclude);
     }
 
+    /// <summary>
+    /// Returns a new includable query whose state has <paramref name="thenInclude"/> added under the last node of
+    /// <paramref name="path"/>.
+    /// </summary>
+    /// <remarks>
+    /// Copy-on-write, like the other builder methods: the nodes on <paramref name="path"/> may be shared with other
+    /// queries built from the same base, so they are copied (each copy keeps its other children) instead of changed,
+    /// and the copied root replaces the original in a new <see cref="QueryState{TEntity}"/>.
+    /// </remarks>
+    /// <param name="path">The include nodes from a root in <see cref="QueryState{TEntity}.Includes"/> down to the node to extend.</param>
+    /// <param name="thenInclude">The new node.</param>
+    internal IIncludableQuery<TEntity, TNext> WithThenInclude<TNext>(IReadOnlyList<IncludeInfo> path, IncludeInfo thenInclude)
+    {
+        var newPath = new IncludeInfo[path.Count + 1];
+        newPath[path.Count] = thenInclude;
+
+        for (var i = path.Count - 1; i >= 0; i--)
+        {
+            var original = path[i];
+            var originalChild = i + 1 < path.Count ? path[i + 1] : null;
+            var copy = original.CopyWithoutThenIncludes();
+
+            foreach (var child in original.ThenIncludes)
+            {
+                copy.ThenIncludes.Add(ReferenceEquals(child, originalChild) ? newPath[i + 1] : child);
+            }
+
+            if (originalChild is null)
+            {
+                copy.ThenIncludes.Add(thenInclude);
+            }
+
+            newPath[i] = copy;
+        }
+
+        var newState = State.WithReplacedInclude(path[0], newPath[0]);
+        return new IncludableQueryWrapper<TEntity, TNext>(CreateWithState(newState), newPath);
+    }
+
     // === IFilterableQuery ===
 
     public IFilterableQuery<TEntity> Where(Expression<Func<TEntity, bool>> predicate)

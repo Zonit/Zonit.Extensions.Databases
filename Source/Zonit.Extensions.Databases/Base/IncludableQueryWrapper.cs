@@ -5,21 +5,37 @@ namespace Zonit.Extensions.Databases;
 /// <summary>
 /// Wrapper that provides ThenInclude support by delegating to the underlying query builder.
 /// </summary>
+/// <remarks>
+/// ThenInclude never changes this query: it returns a new wrapper over a builder with a new state
+/// (see <see cref="QueryBuilderBase{TEntity}.WithThenInclude{TNext}"/>).
+/// </remarks>
 /// <typeparam name="TEntity">The root entity type.</typeparam>
 /// <typeparam name="TProperty">The type of the included property.</typeparam>
 internal sealed class IncludableQueryWrapper<TEntity, TProperty> : IIncludableQuery<TEntity, TProperty>
     where TEntity : class
 {
     private readonly QueryBuilderBase<TEntity> _queryBuilder;
-    private readonly IncludeInfo _currentInclude;
 
     /// <summary>
-    /// Creates a new includable query wrapper.
+    /// The include nodes from a root in the builder's state down to the current one.
+    /// </summary>
+    private readonly IReadOnlyList<IncludeInfo> _path;
+
+    /// <summary>
+    /// Creates a new includable query wrapper for a root include of the builder's state.
     /// </summary>
     public IncludableQueryWrapper(QueryBuilderBase<TEntity> queryBuilder, IncludeInfo currentInclude)
+        : this(queryBuilder, [currentInclude])
+    {
+    }
+
+    /// <summary>
+    /// Creates a new includable query wrapper for the last node of <paramref name="path"/>.
+    /// </summary>
+    public IncludableQueryWrapper(QueryBuilderBase<TEntity> queryBuilder, IReadOnlyList<IncludeInfo> path)
     {
         _queryBuilder = queryBuilder;
-        _currentInclude = currentInclude;
+        _path = path;
     }
 
     // === IIncludableQuery (ThenInclude support) ===
@@ -37,9 +53,7 @@ internal sealed class IncludableQueryWrapper<TEntity, TProperty> : IIncludableQu
             IsCollection = false
         };
 
-        _currentInclude.ThenIncludes.Add(thenInclude);
-
-        return new IncludableQueryWrapper<TEntity, TNext>(_queryBuilder, thenInclude);
+        return _queryBuilder.WithThenInclude<TNext>(_path, thenInclude);
     }
 
     public IIncludableQuery<TEntity, TNext> ThenInclude<TNext>(
@@ -55,9 +69,7 @@ internal sealed class IncludableQueryWrapper<TEntity, TProperty> : IIncludableQu
             IsCollection = true
         };
 
-        _currentInclude.ThenIncludes.Add(thenInclude);
-
-        return new IncludableQueryWrapper<TEntity, TNext>(_queryBuilder, thenInclude);
+        return _queryBuilder.WithThenInclude<TNext>(_path, thenInclude);
     }
 
     // === IThenIncludableQuery (ThenInclude on the elements of a collection) ===
@@ -75,9 +87,7 @@ internal sealed class IncludableQueryWrapper<TEntity, TProperty> : IIncludableQu
             IsCollection = false
         };
 
-        _currentInclude.ThenIncludes.Add(thenInclude);
-
-        return new IncludableQueryWrapper<TEntity, TNext>(_queryBuilder, thenInclude);
+        return _queryBuilder.WithThenInclude<TNext>(_path, thenInclude);
     }
 
     // === IFilterableQuery (delegates to underlying builder) ===
