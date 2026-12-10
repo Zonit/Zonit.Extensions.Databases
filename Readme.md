@@ -325,22 +325,68 @@ builder.Services.AddTransient<IBlogRepository, BlogRepository>();
 
 ### Migrations
 
-`AddDbSqlServer` applies pending EF Core migrations on startup. Configure it with `MigrationOptions`:
+`AddDbSqlServer` applies pending EF Core migrations on startup. The default mode is `Gated`: the app starts at once, and every database use of a context waits until that context's migrations have been applied, so the app never runs against an old schema.
+
+| `MigrationMode` | Startup | Database use while migrating | Failure |
+|-----------------|---------|------------------------------|---------|
+| `Gated` (default since 1.1.4) | Does not wait. The migration starts when the host starts, or at the first database use if that comes first (for example seeding before `app.Run()`). | Waits for that context's migration only. Other contexts are usable as soon as their own migrations are done. | Every waiting and later use of the context throws `DatabaseMigrationException` (`Migration of {Context} failed.`, inner exception = the cause). The error is logged and the application is stopped. |
+| `Blocking` | Waits. Migrations finish before any hosted service starts, so before the app serves requests (they run in `IHostedLifecycleService.StartingAsync`; registration order does not matter). | Not held. | Startup is aborted. |
+| `Background` (the default before 1.1.4) | Does not wait. | Not held: the app may use the old schema. | The host stops. |
+
+Migrations of the same context type never run concurrently within one process.
+
+#### Settings
+
+Per context, for example inside a plugin:
 
 ```csharp
-builder.Services.AddDbSqlServer<DatabaseContext>(options =>
+services.AddDbSqlServer<DatabaseContext>(options =>
 {
-    options.AutoMigrate = true;             // default: apply pending migrations on startup
-    options.UseBackgroundMigration = false; // default: true
+    options.Mode = MigrationMode.Blocking; // not set: follow the global setting
+    options.AutoMigrate = false;           // not set: follow the global setting
 });
 ```
 
-| `UseBackgroundMigration` | Behavior |
-|--------------------------|----------|
-| `true` (default) | Migrations run in a `BackgroundService`. Startup does not wait: other hosted services start and requests may be served while the schema is still being migrated. A failure stops the host. |
-| `false` | Migrations finish before any hosted service starts, and so before the app serves requests (they run in `IHostedLifecycleService.StartingAsync`, so registration order does not matter). A failure aborts startup. |
+Global defaults, from the host:
 
-Migrations of the same context type never run concurrently within one process.
+```csharp
+builder.Services.ConfigureDatabaseMigrations(options =>
+{
+    options.Mode = MigrationMode.Gated; // default
+    options.AutoMigrate = true;         // default
+});
+```
+
+or from configuration:
+
+```json
+"Database": {
+  "Migrations": { "Mode": "Gated", "AutoMigrate": true }
+}
+```
+
+For each setting, the value set for the context wins over the global value, which wins over the built-in default (`Gated`, `AutoMigrate = true`). In the global value, configuration overrides `ConfigureDatabaseMigrations`. The settings are read at startup, so the host may configure the globals before or after the plugins register their contexts. A change takes effect at the next start.
+
+#### Contexts registered with your own options
+
+`AddDbSqlServer` and `AddDbContextSqlServer` put the gate (a connection interceptor) into the context options. If you register the context yourself and call `AddDbMigrationSqlServer`, add the gate to your options:
+
+```csharp
+services.AddDbContextFactory<MyContext>((serviceProvider, options) =>
+{
+    options.UseSqlServer(connectionString);
+    options.AddMigrationGate<MyContext>(serviceProvider);
+});
+services.AddDbMigrationSqlServer<MyContext>(); // or AddDbMigrationSqlServer<MyContext>(MigrationMode.Blocking)
+```
+
+Without the gate, `Gated` falls back to `Blocking` and logs a warning. Once a context's migrations are applied, the gate costs one completed-check per connection open.
+
+#### Upgrading from 1.1.3
+
+- The default changed from background migration to `Gated`. To keep the old behaviour, set `Mode = MigrationMode.Background`, per context or globally.
+- `MigrationOptions.UseBackgroundMigration` and `AddDbMigrationSqlServer<TContext>(bool)` are obsolete and will be removed in 11.0.0. `true` means `MigrationMode.Background` and `false` means `MigrationMode.Blocking`, set for that context.
+- Code that finds the library's `MigrationEvent<TContext>` hosted services by type name, to migrate before startup, finds them only in `Background` mode. In `Gated` mode it finds nothing and no longer holds up startup; the gate keeps the app off the old schema instead.
 
 
 ## :information_source: For more examples

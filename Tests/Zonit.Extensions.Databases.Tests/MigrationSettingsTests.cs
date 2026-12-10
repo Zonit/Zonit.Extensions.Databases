@@ -1,0 +1,258 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Zonit.Extensions.Databases.Tests.Infrastructure;
+
+namespace Zonit.Extensions.Databases.Tests;
+
+/// <summary>
+/// Which migration mode a context gets: per-context value &gt; global value (configuration &gt; code) &gt; built-in
+/// default (<see cref="MigrationMode.Gated"/>), whatever the registration order. Resolved through
+/// <c>AddDbSqlServer</c>, as a plugin registers its context.
+/// </summary>
+public class MigrationSettingsTests
+{
+    private const string Backgrounds = "Zonit.Extensions.Databases.SqlServer.Backgrounds.";
+
+    [Fact]
+    public void BuiltInDefault_IsGated()
+    {
+        Assert.Equal(MigrationMode.Gated, ResolvedMode(services => services.AddDbSqlServer<BlogDbContext>()));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Global_BeatsBuiltIn(bool globalFirst)
+    {
+        var mode = ResolvedMode(services => Register(
+            services,
+            globalFirst,
+            global: s => s.ConfigureDatabaseMigrations(o => o.Mode = MigrationMode.Blocking),
+            context: s => s.AddDbSqlServer<BlogDbContext>()));
+
+        Assert.Equal(MigrationMode.Blocking, mode);
+    }
+
+    [Fact]
+    public void Global_FromConfiguration_BeatsBuiltIn()
+    {
+        var mode = ResolvedMode(
+            services => services.AddDbSqlServer<BlogDbContext>(),
+            new() { ["Database:Migrations:Mode"] = "background" });
+
+        Assert.Equal(MigrationMode.Background, mode);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Global_FromConfiguration_BeatsGlobalFromCode(bool codeFirst)
+    {
+        var mode = ResolvedMode(
+            services => Register(
+                services,
+                codeFirst,
+                global: s => s.ConfigureDatabaseMigrations(o => o.Mode = MigrationMode.Blocking),
+                context: s => s.AddDbSqlServer<BlogDbContext>()),
+            new() { ["Database:Migrations:Mode"] = "Background" });
+
+        Assert.Equal(MigrationMode.Background, mode);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PerContext_BeatsGlobal(bool globalFirst)
+    {
+        var mode = ResolvedMode(
+            services => Register(
+                services,
+                globalFirst,
+                global: s => s.ConfigureDatabaseMigrations(o => o.Mode = MigrationMode.Background),
+                context: s => s.AddDbSqlServer<BlogDbContext>(o => o.Mode = MigrationMode.Blocking)),
+            new() { ["Database:Migrations:Mode"] = "Gated" });
+
+        Assert.Equal(MigrationMode.Blocking, mode);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GlobalAutoMigrateFalse_DisablesMigration_UnlessTheContextSetsTrue(bool globalFirst)
+    {
+        // Global Blocking makes the outcome visible: an active migration would get the Blocking service, a disabled
+        // one gets the idle gate service.
+        void Global(IServiceCollection s) => s.ConfigureDatabaseMigrations(o =>
+        {
+            o.AutoMigrate = false;
+            o.Mode = MigrationMode.Blocking;
+        });
+
+        var disabled = ResolvedMode(services => Register(services, globalFirst, Global, s => s.AddDbSqlServer<BlogDbContext>()));
+        var enabled = ResolvedMode(services => Register(services, globalFirst, Global, s => s.AddDbSqlServer<BlogDbContext>(o => o.AutoMigrate = true)));
+
+        Assert.Equal(MigrationMode.Gated, disabled);
+        Assert.Equal(MigrationMode.Blocking, enabled);
+    }
+
+    [Fact]
+    public void GlobalAutoMigrate_FromConfiguration()
+    {
+        var mode = ResolvedMode(
+            services => services.AddDbSqlServer<BlogDbContext>(o => o.Mode = MigrationMode.Blocking),
+            new() { ["Database:Migrations:AutoMigrate"] = "false" });
+
+        // AutoMigrate false wins over the per-context mode: nothing migrates (the idle gate service).
+        Assert.Equal(MigrationMode.Gated, mode);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PerContextAutoMigrateFalse_RegistersNoMigrationService(bool globalFirst)
+    {
+        var services = Services();
+        Register(
+            services,
+            globalFirst,
+            global: s => s.ConfigureDatabaseMigrations(o => o.AutoMigrate = true),
+            context: s => s.AddDbSqlServer<BlogDbContext>(o => o.AutoMigrate = false));
+
+        using var provider = services.BuildServiceProvider();
+        Assert.Empty(provider.GetServices<IHostedService>());
+    }
+
+    [Theory]
+    [InlineData("Database:Migrations:Mode", "Fast")]
+    [InlineData("Database:Migrations:Mode", "7")]
+    [InlineData("Database:Migrations:AutoMigrate", "sometimes")]
+    public void InvalidConfigurationValue_FailsWhenTheHostResolvesTheMigrationService(string key, string value)
+    {
+        var services = Services(new() { [key] = value });
+        services.AddDbSqlServer<BlogDbContext>();
+
+        using var provider = services.BuildServiceProvider();
+        var exception = Assert.Throws<InvalidOperationException>(() => provider.GetServices<IHostedService>().ToList());
+        Assert.Contains(key, exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AddDbMigrationSqlServer_RegistersOneMigrationServicePerContext()
+    {
+        var services = Services();
+        services.AddDbSqlServer<BlogDbContext>();
+        services.AddDbMigrationSqlServer<BlogDbContext>(MigrationMode.Background);
+
+        using var provider = services.BuildServiceProvider();
+
+        // The later explicit value wins.
+        var migration = Assert.Single(provider.GetServices<IHostedService>());
+        Assert.Equal(MigrationMode.Background, ModeOf(migration));
+    }
+
+    // === Obsolete bool (1.1.3 API): an explicit per-context Background / Blocking ===
+
+#pragma warning disable CS0618 // Testing the obsolete API on purpose.
+    [Theory]
+    [InlineData(true, MigrationMode.Background)]
+    [InlineData(false, MigrationMode.Blocking)]
+    public void ObsoleteUseBackgroundMigration_MapsToAnExplicitMode(bool useBackgroundMigration, MigrationMode expected)
+    {
+        // The global value is the other mode, so the result shows the bool is an explicit per-context value.
+        var global = expected == MigrationMode.Background ? MigrationMode.Blocking : MigrationMode.Background;
+
+        var viaOptions = ResolvedMode(services => services
+            .ConfigureDatabaseMigrations(o => o.Mode = global)
+            .AddDbSqlServer<BlogDbContext>(o => o.UseBackgroundMigration = useBackgroundMigration));
+
+        var viaOverload = ResolvedMode(services => services
+            .ConfigureDatabaseMigrations(o => o.Mode = global)
+            .AddDbSqlServer<BlogDbContext>()
+            .AddDbMigrationSqlServer<BlogDbContext>(useBackgroundMigration));
+
+        Assert.Equal(expected, viaOptions);
+        Assert.Equal(expected, viaOverload);
+    }
+
+    [Fact]
+    public void ObsoleteUseBackgroundMigration_ReadsFalseOnlyForBlocking()
+    {
+        var options = new MigrationOptions();
+        Assert.True(options.UseBackgroundMigration);
+
+        options.Mode = MigrationMode.Blocking;
+        Assert.False(options.UseBackgroundMigration);
+
+        options.Mode = MigrationMode.Gated;
+        Assert.True(options.UseBackgroundMigration);
+
+        options.UseBackgroundMigration = false;
+        Assert.Equal(MigrationMode.Blocking, options.Mode);
+
+        options.UseBackgroundMigration = true;
+        Assert.Equal(MigrationMode.Background, options.Mode);
+    }
+#pragma warning restore CS0618
+
+    // === Helpers ===
+
+    private static void Register(
+        IServiceCollection services,
+        bool globalFirst,
+        Action<IServiceCollection> global,
+        Action<IServiceCollection> context)
+    {
+        if (globalFirst)
+        {
+            global(services);
+            context(services);
+        }
+        else
+        {
+            context(services);
+            global(services);
+        }
+    }
+
+    private static ServiceCollection Services(Dictionary<string, string?>? configuration = null)
+    {
+        var values = new Dictionary<string, string?>
+        {
+            ["Database:Server"] = "localhost",
+            ["Database:Name"] = "example",
+        };
+
+        if (configuration is not null)
+        {
+            foreach (var (key, value) in configuration)
+                values[key] = value;
+        }
+
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(values).Build());
+        return services;
+    }
+
+    /// <summary>
+    /// The mode of the migration service the host would start. A disabled migration reports
+    /// <see cref="MigrationMode.Gated"/> (the idle gate service).
+    /// </summary>
+    private static MigrationMode ResolvedMode(Action<IServiceCollection> register, Dictionary<string, string?>? configuration = null)
+    {
+        var services = Services(configuration);
+        register(services);
+
+        using var provider = services.BuildServiceProvider();
+        return ModeOf(Assert.Single(provider.GetServices<IHostedService>()));
+    }
+
+    private static MigrationMode ModeOf(IHostedService service)
+        => service.GetType().GetGenericTypeDefinition().FullName switch
+        {
+            Backgrounds + "GatedMigrationEvent`1" => MigrationMode.Gated,
+            Backgrounds + "BlockingMigrationEvent`1" => MigrationMode.Blocking,
+            MigrationsBeforeStartWorkaround.MigrationEventTypeName => MigrationMode.Background,
+            var name => throw new InvalidOperationException($"Unexpected hosted service {name}."),
+        };
+}

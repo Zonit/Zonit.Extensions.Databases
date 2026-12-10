@@ -26,6 +26,21 @@ public class CreateItemsMigration : Migration
 }
 
 /// <summary>
+/// A second context with one migration, <see cref="CreateOthersMigration"/>, for tests with two contexts.
+/// </summary>
+public class OtherMigratingDbContext(DbContextOptions<OtherMigratingDbContext> options) : DbContext(options);
+
+[DbContext(typeof(OtherMigratingDbContext))]
+[Migration(Id)]
+public class CreateOthersMigration : Migration
+{
+    public const string Id = "20260101000000_CreateOthers";
+    public const string Sql = "CREATE TABLE Others (Id INTEGER PRIMARY KEY)";
+
+    protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.Sql(Sql);
+}
+
+/// <summary>
 /// Context whose only migration fails.
 /// </summary>
 public class BrokenMigrationDbContext(DbContextOptions<BrokenMigrationDbContext> options) : DbContext(options);
@@ -215,6 +230,134 @@ public sealed class MigrationsBeforeStartWorkaround(IServiceProvider services, I
             logger.LogInformation("Applying {Count} pending migrations for {Context} before startup", pending.Count, contextType.Name);
             await context.Database.MigrateAsync(cancellationToken);
         }
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
+
+/// <summary>
+/// Hosts with startup migrations of one context on a <see cref="SqliteTestDatabase"/>.
+/// </summary>
+public static class MigrationHosts
+{
+    public static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Builds a host whose <typeparamref name="TContext"/> is registered with its own factory (Sqlite) plus
+    /// <c>AddDbMigrationSqlServer</c>, the way a consumer with its own options would.
+    /// </summary>
+    /// <param name="mode">The per-context mode; <see langword="null"/> follows the global settings.</param>
+    /// <param name="gate">Whether the options get <c>AddMigrationGate</c>.</param>
+    public static IHost Build<TContext>(
+        SqliteTestDatabase database,
+        MigrationMode? mode = null,
+        HoldingCommandInterceptor? hold = null,
+        SchemaProbe? probe = null,
+        LogCollector? logs = null,
+        Action<IServiceCollection>? configure = null,
+        bool gate = true)
+        where TContext : DbContext
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+
+        if (logs is not null)
+            builder.Logging.AddProvider(logs);
+
+        // Registered before the migration service on purpose.
+        if (probe is not null)
+            builder.Services.AddSingleton<IHostedService>(probe);
+
+        AddContext<TContext>(builder.Services, database, mode, hold, gate);
+
+        configure?.Invoke(builder.Services);
+
+        return builder.Build();
+    }
+
+    public static void AddContext<TContext>(
+        IServiceCollection services,
+        SqliteTestDatabase database,
+        MigrationMode? mode = null,
+        HoldingCommandInterceptor? hold = null,
+        bool gate = true)
+        where TContext : DbContext
+    {
+        services.AddDbContextFactory<TContext>((serviceProvider, options) =>
+        {
+            database.Configure(options, hold);
+            if (gate)
+                options.AddMigrationGate<TContext>(serviceProvider);
+        });
+
+        if (mode is { } explicitMode)
+            services.AddDbMigrationSqlServer<TContext>(explicitMode);
+        else
+            services.AddDbMigrationSqlServer<TContext>();
+    }
+
+    /// <summary>
+    /// Counts the rows of <c>Items</c> through the host's (gated) <see cref="MigratingDbContext"/>.
+    /// </summary>
+    public static async Task<int> CountItemsAsync(IHost host, CancellationToken cancellationToken = default)
+    {
+        await using var context = await host.Services
+            .GetRequiredService<IDbContextFactory<MigratingDbContext>>()
+            .CreateDbContextAsync(cancellationToken);
+
+        return await context.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM Items").SingleAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Same as <see cref="CountItemsAsync"/>, with the synchronous API.
+    /// </summary>
+    public static int CountItems(IHost host)
+    {
+        using var context = host.Services.GetRequiredService<IDbContextFactory<MigratingDbContext>>().CreateDbContext();
+        return context.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM Items").Single();
+    }
+
+    /// <summary>
+    /// Runs a trivial statement through the host's <typeparamref name="TContext"/>.
+    /// </summary>
+    public static async Task UseAsync<TContext>(IHost host) where TContext : DbContext
+    {
+        await using var context = await host.Services.GetRequiredService<IDbContextFactory<TContext>>().CreateDbContextAsync();
+        await context.Database.ExecuteSqlRawAsync("SELECT 1");
+    }
+
+    /// <summary>
+    /// The connection interceptor the gate added to the host's options for <typeparamref name="TContext"/>.
+    /// </summary>
+    public static DbConnectionInterceptor GateInterceptor<TContext>(IHost host) where TContext : DbContext
+        => host.Services.GetRequiredService<DbContextOptions<TContext>>()
+            .FindExtension<CoreOptionsExtension>()!
+            .Interceptors!
+            .OfType<DbConnectionInterceptor>()
+            .Single();
+
+    public static BackgroundService BackgroundMigrationService(IHost host)
+        => host.Services.GetServices<IHostedService>().OfType<BackgroundService>().Single();
+}
+
+/// <summary>
+/// A hosted service that uses the database in its <c>StartAsync</c>, the way an application's own initializer does:
+/// it reads the pending migrations of <typeparamref name="TContext"/> and applies them if there are any.
+/// </summary>
+public sealed class MigratingInitializer<TContext>(IDbContextFactory<TContext> factory) : IHostedService
+    where TContext : DbContext
+{
+    public int? PendingAtStart { get; private set; }
+
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        await using var context = await factory.CreateDbContextAsync(cancellationToken);
+
+        var pending = (await context.Database.GetPendingMigrationsAsync(cancellationToken)).ToList();
+        PendingAtStart = pending.Count;
+
+        if (pending.Count > 0)
+            await context.Database.MigrateAsync(cancellationToken);
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

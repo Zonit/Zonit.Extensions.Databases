@@ -3,48 +3,70 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using System.Diagnostics.CodeAnalysis;
 using Zonit.Extensions.Databases.SqlServer.Backgrounds;
+using Zonit.Extensions.Databases.SqlServer.Migrations;
 using Zonit.Extensions.Databases.SqlServer;
 using Zonit.Extensions.Databases;
-
-#if !DEBUG
-using Microsoft.Extensions.Logging;
-#endif
 
 namespace Zonit.Extensions;
 
 /// <summary>
-/// Configuration options for database migrations.
+/// Startup-migration settings of one context, passed to <c>AddDbSqlServer&lt;TContext&gt;(options =&gt; ...)</c>.
 /// </summary>
+/// <remarks>
+/// For each setting, a value set here wins over the global <see cref="DatabaseMigrationOptions"/> (set with
+/// <see cref="ServiceCollectionExtensions.ConfigureDatabaseMigrations"/> or in configuration under
+/// <c>Database:Migrations</c>), which wins over the built-in default. The settings are resolved when the host starts,
+/// so the order in which the host and the plugins register services does not matter. A setting left unset here
+/// follows the global value.
+/// </remarks>
 public sealed class MigrationOptions
 {
-    /// <summary>
-    /// Whether to apply pending EF Core migrations on application startup. Default: true.
-    /// </summary>
-    public bool AutoMigrate { get; set; } = true;
+    private bool? _autoMigrate;
 
     /// <summary>
-    /// Whether startup migrations run in the background (<see langword="true"/>, the default) or block startup
-    /// (<see langword="false"/>). Only used when <see cref="AutoMigrate"/> is <see langword="true"/>.
+    /// Whether pending EF Core migrations of this context are applied on startup. When not set, the global
+    /// <see cref="DatabaseMigrationOptions.AutoMigrate"/> applies (default: <see langword="true"/>).
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// <see langword="true"/>: migrations run in a <c>BackgroundService</c>. The host does not wait for them: other
-    /// hosted services start, and an ASP.NET Core app may serve requests, while the schema is still being migrated.
-    /// A failure is logged and, with the default <c>BackgroundServiceExceptionBehavior.StopHost</c>, stops the host.
-    /// </para>
-    /// <para>
-    /// <see langword="false"/>: migrations complete before the host starts any hosted service, and so before an
-    /// ASP.NET Core app serves requests. They run in <c>IHostedLifecycleService.StartingAsync</c>, which the host
-    /// awaits before calling <c>StartAsync</c> on any hosted service, so the registration order does not matter.
-    /// A failure aborts startup: <c>IHost.StartAsync</c> (and <c>app.Run()</c>) throws.
-    /// </para>
-    /// <para>
-    /// In both modes migrations of one context type never run concurrently within the process.
-    /// </para>
+    /// Reading it returns the value set on this instance, or <see langword="true"/> when none was set.
+    /// <see langword="false"/> registers no startup migration for the context at all.
     /// </remarks>
-    public bool UseBackgroundMigration { get; set; } = true;
+    public bool AutoMigrate
+    {
+        get => _autoMigrate ?? true;
+        set => _autoMigrate = value;
+    }
+
+    /// <summary>
+    /// How the migrations of this context are applied on startup. <see langword="null"/> (the default) follows the
+    /// global <see cref="DatabaseMigrationOptions.Mode"/>, whose default is <see cref="MigrationMode.Gated"/>.
+    /// </summary>
+    public MigrationMode? Mode { get; set; }
+
+    /// <summary>
+    /// Obsolete: use <see cref="Mode"/>. Setting <see langword="true"/> sets <see cref="Mode"/> to
+    /// <see cref="MigrationMode.Background"/>, <see langword="false"/> to <see cref="MigrationMode.Blocking"/>.
+    /// </summary>
+    /// <remarks>
+    /// Reading it returns <see langword="false"/> only when <see cref="Mode"/> is <see cref="MigrationMode.Blocking"/>,
+    /// that is when startup waits for the migration. Before 1.1.4 the default was background migration; the default
+    /// is now <see cref="MigrationMode.Gated"/>. This property will be removed in 11.0.0.
+    /// </remarks>
+    [Obsolete("Use MigrationOptions.Mode instead: true maps to MigrationMode.Background, false to MigrationMode.Blocking. UseBackgroundMigration will be removed in 11.0.0.")]
+    public bool UseBackgroundMigration
+    {
+        get => Mode != MigrationMode.Blocking;
+        set => Mode = value ? MigrationMode.Background : MigrationMode.Blocking;
+    }
+
+    /// <summary>
+    /// <see cref="AutoMigrate"/> if it was set on this instance.
+    /// </summary>
+    internal bool? ExplicitAutoMigrate => _autoMigrate;
 }
 
 public static class ServiceCollectionExtensions
@@ -65,7 +87,9 @@ public static class ServiceCollectionExtensions
     /// </summary>
     /// <typeparam name="TContext">The DbContext type.</typeparam>
     /// <param name="services">The service collection.</param>
-    /// <param name="configureMigration">Optional migration configuration.</param>
+    /// <param name="configureMigration">
+    /// Startup-migration settings of this context. Unset values follow <see cref="DatabaseMigrationOptions"/>.
+    /// </param>
     /// <returns>The service collection for chaining.</returns>
     [RequiresUnreferencedCode("EF Core isn't fully compatible with trimming.")]
     [RequiresDynamicCode("EF Core isn't fully compatible with NativeAOT.")]
@@ -86,9 +110,10 @@ public static class ServiceCollectionExtensions
         services.AddDbOptionsSqlServer();
         services.AddDbContextSqlServer<TContext>();
 
-        if (migrationOptions.AutoMigrate)
+        // An explicit AutoMigrate = false wins over any global value, so it is final here and nothing is registered.
+        if (migrationOptions.ExplicitAutoMigrate is not false)
         {
-            services.AddDbMigrationSqlServer<TContext>(migrationOptions.UseBackgroundMigration);
+            services.AddDbMigrationSqlServerCore<TContext>(migrationOptions.Mode, migrationOptions.ExplicitAutoMigrate);
         }
 
         services.AddScoped<Context<TContext>>();
@@ -126,55 +151,168 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
+    /// <summary>
+    /// Registers an <see cref="IDbContextFactory{TContext}"/> for SQL Server, connected with the <c>Database</c>
+    /// configuration section. Its options include the <see cref="MigrationMode.Gated"/> wait
+    /// (<see cref="MigrationGateExtensions.AddMigrationGate{TContext}"/>), which never waits unless the context has a
+    /// gated startup migration.
+    /// </summary>
     [RequiresUnreferencedCode("EF Core DbContext registration uses reflection.")]
     [RequiresDynamicCode("EF Core DbContext requires dynamic code generation.")]
     public static IServiceCollection AddDbContextSqlServer<TContext>(this IServiceCollection services) where TContext : DbContext
     {
+        services.AddMigrationGateServices<TContext>();
+
         services.AddDbContextFactory<TContext>((serviceProvider, options) =>
         {
             var databaseOptions = serviceProvider.GetRequiredService<IOptions<DatabaseOptions>>().Value;
             options.UseSqlServer($"Server={databaseOptions.Server};Database={databaseOptions.Name};user={databaseOptions.User};Password={databaseOptions.Password};{databaseOptions.Parameters}");
+            options.AddMigrationGate<TContext>(serviceProvider);
         });
 
         return services;
     }
 
     /// <summary>
-    /// Adds a hosted service that applies pending migrations of <typeparamref name="TContext"/> in the background
-    /// (a BackgroundService; startup does not wait for it). Same as
-    /// <c>AddDbMigrationSqlServer&lt;TContext&gt;(useBackgroundMigration: true)</c>.
+    /// Sets the startup-migration defaults of every context (<see cref="DatabaseMigrationOptions"/>). Values in
+    /// configuration under <c>Database:Migrations</c> override these. A value set for a context
+    /// (<see cref="MigrationOptions"/>) wins over both. Call it before or after the contexts are registered.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configure">Sets the defaults.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection ConfigureDatabaseMigrations(
+        this IServiceCollection services,
+        Action<DatabaseMigrationOptions> configure)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configure);
+
+        services.AddMigrationSettings();
+        services.Configure(configure);
+
+        return services;
+    }
+
+    /// <summary>
+    /// Applies pending migrations of <typeparamref name="TContext"/> on startup, in the mode resolved from the global
+    /// <see cref="DatabaseMigrationOptions"/> (default: <see cref="MigrationMode.Gated"/>).
     /// </summary>
     /// <remarks>
-    /// EF Core migrations are not supported with NativeAOT. Use migration bundles for AOT scenarios.
+    /// <para>
+    /// Before 1.1.4 this always meant background migration.
+    /// </para>
+    /// <para>
+    /// <see cref="MigrationMode.Gated"/> needs the gate in the context options: <c>AddDbContextSqlServer</c> adds it;
+    /// for options built elsewhere call <see cref="MigrationGateExtensions.AddMigrationGate{TContext}"/>. Without it
+    /// the migration blocks startup instead.
+    /// </para>
+    /// <para>
+    /// The context must be registered with an <see cref="IDbContextFactory{TContext}"/>. EF Core migrations are not
+    /// supported with NativeAOT. Use migration bundles for AOT scenarios.
+    /// </para>
     /// </remarks>
     [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
     public static IServiceCollection AddDbMigrationSqlServer<TContext>(this IServiceCollection services) where TContext : DbContext
-        => services.AddDbMigrationSqlServer<TContext>(useBackgroundMigration: true);
+        => services.AddDbMigrationSqlServerCore<TContext>(mode: null, autoMigrate: null);
 
     /// <summary>
-    /// Adds a hosted service that applies pending migrations of <typeparamref name="TContext"/> on startup.
+    /// Applies pending migrations of <typeparamref name="TContext"/> on startup in <paramref name="mode"/>, whatever
+    /// the global <see cref="DatabaseMigrationOptions.Mode"/>.
     /// </summary>
     /// <param name="services">The service collection.</param>
-    /// <param name="useBackgroundMigration">
-    /// <see langword="true"/>: run in the background; startup does not wait. <see langword="false"/>: block startup
-    /// until the migrations are applied, before any hosted service starts; a failure aborts startup.
-    /// See <see cref="MigrationOptions.UseBackgroundMigration"/>.
-    /// </param>
+    /// <param name="mode">How the migrations of this context are applied.</param>
     /// <returns>The service collection for chaining.</returns>
     /// <remarks>
-    /// EF Core migrations are not supported with NativeAOT. Use migration bundles for AOT scenarios.
+    /// See <see cref="AddDbMigrationSqlServer{TContext}(IServiceCollection)"/>.
     /// </remarks>
     [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
     public static IServiceCollection AddDbMigrationSqlServer<TContext>(
         this IServiceCollection services,
+        MigrationMode mode) where TContext : DbContext
+        => services.AddDbMigrationSqlServerCore<TContext>(mode, autoMigrate: null);
+
+    /// <summary>
+    /// Obsolete: use <see cref="AddDbMigrationSqlServer{TContext}(IServiceCollection, MigrationMode)"/>.
+    /// <see langword="true"/> means <see cref="MigrationMode.Background"/>, <see langword="false"/>
+    /// <see cref="MigrationMode.Blocking"/>, set for this context.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="useBackgroundMigration">
+    /// <see langword="true"/>: <see cref="MigrationMode.Background"/>. <see langword="false"/>:
+    /// <see cref="MigrationMode.Blocking"/>.
+    /// </param>
+    /// <returns>The service collection for chaining.</returns>
+    /// <remarks>
+    /// This overload will be removed in 11.0.0.
+    /// </remarks>
+    [Obsolete("Use AddDbMigrationSqlServer<TContext>(MigrationMode) instead: true maps to MigrationMode.Background, false to MigrationMode.Blocking. This overload will be removed in 11.0.0.")]
+    [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
+    public static IServiceCollection AddDbMigrationSqlServer<TContext>(
+        this IServiceCollection services,
         bool useBackgroundMigration) where TContext : DbContext
+        => services.AddDbMigrationSqlServerCore<TContext>(
+            useBackgroundMigration ? MigrationMode.Background : MigrationMode.Blocking,
+            autoMigrate: null);
+
+    [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
+    private static IServiceCollection AddDbMigrationSqlServerCore<TContext>(
+        this IServiceCollection services,
+        MigrationMode? mode,
+        bool? autoMigrate) where TContext : DbContext
     {
-        if (useBackgroundMigration)
-            services.AddHostedService<MigrationEvent<TContext>>();
-        else
-            services.AddHostedService<BlockingMigrationEvent<TContext>>();
+        services.AddMigrationSettings();
+        services.AddMigrationGateServices<TContext>();
+
+        // Explicit per-context values; read back at runtime, after every registration (the last explicit one wins).
+        if (mode is not null || autoMigrate is not null)
+        {
+            services.Configure<MigrationOptions>(MigrationGate<TContext>.OptionsName, options =>
+            {
+                if (mode is { } explicitMode)
+                    options.Mode = explicitMode;
+
+                if (autoMigrate is { } explicitAutoMigrate)
+                    options.AutoMigrate = explicitAutoMigrate;
+            });
+        }
+
+        if (services.Any(descriptor => descriptor.ServiceType == typeof(MigrationRegistration<TContext>)))
+            return services;
+
+        services.AddSingleton(new MigrationRegistration<TContext>(DatabaseMigrator<TContext>.MigrateAsync));
+        services.TryAddSingleton<MigrationRunner<TContext>>();
+
+        // The hosted service is chosen when the host resolves it, once every setting is known.
+        services.AddSingleton<IHostedService>(serviceProvider => CreateMigrationService<TContext>(serviceProvider));
 
         return services;
+    }
+
+    [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
+    private static IHostedService CreateMigrationService<TContext>(IServiceProvider serviceProvider) where TContext : DbContext
+    {
+        var gate = serviceProvider.GetRequiredService<MigrationGate<TContext>>();
+
+        return gate.Resolve() switch
+        {
+            MigrationPlan.Background => ActivatorUtilities.CreateInstance<MigrationEvent<TContext>>(serviceProvider),
+            MigrationPlan.Blocking => ActivatorUtilities.CreateInstance<BlockingMigrationEvent<TContext>>(serviceProvider),
+            _ => new GatedMigrationEvent<TContext>(gate),
+        };
+    }
+
+    private static void AddMigrationSettings(this IServiceCollection services)
+    {
+        services.AddOptions();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<DatabaseMigrationOptions>, DatabaseMigrationConfiguration>(
+            serviceProvider => new DatabaseMigrationConfiguration(serviceProvider.GetService<IConfiguration>())));
+    }
+
+    private static void AddMigrationGateServices<TContext>(this IServiceCollection services) where TContext : DbContext
+    {
+        services.TryAddSingleton(serviceProvider => new MigrationGate<TContext>(serviceProvider));
+        services.TryAddSingleton(serviceProvider => new MigrationGateInterceptor<TContext>(serviceProvider.GetRequiredService<MigrationGate<TContext>>()));
     }
 
     /// <summary>
