@@ -53,6 +53,8 @@ var blog = await repo
     .GetAsync();
 ```
 
+`ThenInclude` after a collection continues from each element (`IncludableQueryExtensions`, as in EF Core).
+
 A query that includes a collection runs as a split query (one statement per collection). Choose per query with
 `.AsSingleQuery()` (one statement with joins, one snapshot) or `.AsSplitQuery()`. A context-level
 `UseQuerySplittingBehavior` wins over the default. If rows change between the statements of a split query, the read

@@ -32,7 +32,9 @@ builder.Services.ConfigureDatabaseMigrations(o => o.Mode = MigrationMode.Gated);
 { "Database": { "Migrations": { "Mode": "Gated", "AutoMigrate": true } } }
 ```
 
-Precedence: context value, then configuration, then `ConfigureDatabaseMigrations`, then the default. Read at startup.
+The per-context delegate sets `ContextMigrationOptions`; `ConfigureDatabaseMigrations` sets the global
+`DatabaseMigrationOptions` (section `Database:Migrations`). Precedence: context value, then configuration, then
+`ConfigureDatabaseMigrations`, then the default. Read at startup.
 An invalid value stops the host (`InvalidOperationException` naming the key, or `OptionsValidationException`).
 
 ## Context registered by hand
