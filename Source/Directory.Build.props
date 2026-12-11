@@ -30,10 +30,7 @@
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
   
-  <!--
-    Language settings. No LangVersion: net11.0 defaults to C# 15. The netstandard2.0 source
-    generator pins its own LangVersion in its csproj (its default would be C# 7.3).
-  -->
+  <!-- Language settings. No LangVersion: net11.0 defaults to C# 15. -->
   <PropertyGroup>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

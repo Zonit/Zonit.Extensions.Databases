@@ -2,7 +2,6 @@ namespace Zonit.Extensions.Databases;
 
 /// <summary>
 /// Service for mapping entities to DTOs.
-/// Implement this interface with Source Generator for AOT support.
 /// </summary>
 public interface IMappingService
 {

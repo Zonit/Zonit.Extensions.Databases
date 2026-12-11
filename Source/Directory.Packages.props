@@ -31,11 +31,6 @@
       and substitutes an older band for the SDK's own.
     -->
   </ItemGroup>
-  <!-- Source Generators (netstandard2.0): Roslyn 5.12 = SDK 11.0.100, which any net11.0 build needs anyway -->
-  <ItemGroup>
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
-    <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.12.0" />
-  </ItemGroup>
   <!--
     .NET 11 / EF Core 11 dependencies.
     The core uses only the hosting abstractions (IHostedService, BackgroundService, IHostApplicationLifetime):
@@ -46,17 +41,11 @@
   <ItemGroup>
     <PackageVersion Include="Microsoft.Extensions.Configuration.Binder" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Abstractions" Version="11.0.1" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.1" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="11.0.1" />
     <!-- Testing helper: SQLite in memory. -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.1" />
     <!-- PostgreSQL provider: EF Core [11.0.0, 12.0.0), Npgsql 11.0.0. -->
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.1">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageVersion>
   </ItemGroup>
 </Project>
