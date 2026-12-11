@@ -38,12 +38,13 @@
   </ItemGroup>
   <!--
     .NET 11 / EF Core 11 dependencies.
-    Microsoft.Extensions.Hosting.Abstractions is part of the net11.0 base framework
-    (Microsoft.NETCore.App) and needs no PackageReference (NU1510).
+    The core uses only the hosting abstractions (IHostedService, BackgroundService, IHostApplicationLifetime):
+    Microsoft.Extensions.Hosting.Abstractions is part of the net11.0 base framework (Microsoft.NETCore.App) and
+    needs no PackageReference (NU1510). The full Microsoft.Extensions.Hosting is the application's choice; the
+    tests and the example reference it themselves.
   -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.Extensions.Configuration.Binder" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="11.0.1" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="11.0.1" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Abstractions" Version="11.0.1" />

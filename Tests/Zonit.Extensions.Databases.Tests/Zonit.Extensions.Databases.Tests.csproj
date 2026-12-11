@@ -14,6 +14,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="11.0.1" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
     <PackageReference Include="Moq" Version="4.21.0" />
   </ItemGroup>
 

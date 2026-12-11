@@ -14,7 +14,7 @@ namespace Zonit.Extensions.Databases.SqlServer.Backgrounds;
 /// <para>
 /// The host does not wait for it: other hosted services start, and an ASP.NET Core app may serve requests, while the
 /// migration is still running. If the migration fails the exception is logged and, with the default
-/// <see cref="BackgroundServiceExceptionBehavior.StopHost"/>, the host stops. On stop, a migration still running is
+/// <c>BackgroundServiceExceptionBehavior.StopHost</c>, the host stops. On stop, a migration still running is
 /// cancelled and awaited, as in the other modes, so the container is not disposed under it.
 /// </para>
 /// <para>
