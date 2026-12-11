@@ -10,9 +10,9 @@
       AssemblyVersion stays 11.0.0.0 for the 11.0 line (no binding churn between previews); FileVersion
       tracks the preview number.
     -->
-    <Version>11.0.0-preview.3</Version>
+    <Version>11.0.0-preview.4</Version>
     <AssemblyVersion>11.0.0.0</AssemblyVersion>
-    <FileVersion>11.0.0.3</FileVersion>
+    <FileVersion>11.0.0.4</FileVersion>
     <!-- Package Output -->
     <PackageOutputPath>$(MSBuildThisFileDirectory)..\Packages</PackageOutputPath>
     <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
