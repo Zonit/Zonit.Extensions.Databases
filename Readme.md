@@ -682,7 +682,7 @@ Inherit from `DatabaseContextBase<T>` to automatically enable EF Core converters
 
 | Value Object | Database Type | Max Length | Use Case |
 |-------------|---------------|------------|----------|
-| `Culture` | `NVARCHAR(10)` | 10 | Language codes (en-US, pl-PL) |
+| `Culture` | `NVARCHAR(10)` | 10 | Language codes (en-US, pl-PL); a longer one (`ca-ES-valencia`) fails on save, so configure `HasMaxLength(20)` for it |
 | `Currency` | `NVARCHAR(10)` | 10 | Currency codes (USD, PLN) |
 | `UrlSlug` | `NVARCHAR(200)` | 200 | SEO-friendly URLs |
 | `Title` | `NVARCHAR(60)` | 60 | Page/content titles |

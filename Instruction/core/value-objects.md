@@ -16,7 +16,7 @@ A context deriving from `DatabaseContextBase` maps Zonit.Extensions value object
 | `UrlSlug` | `nvarchar(200)` | |
 | `Slug` | `varchar(120)` | never repaired on read: `"Gold"` reads as `Empty` |
 | `Url` | `nvarchar(2048)` | absolute and relative |
-| `Culture` | `nvarchar(10)` | |
+| `Culture` | `nvarchar(10)` | up to 10 characters: a longer code (`ca-ES-valencia`) fails on save; `HasMaxLength(20)` for it |
 | `Currency` | `nvarchar(10)` | |
 | `Price`, `Money` | `decimal(19,8)` | `Price` non-negative |
 | `Percent` | `decimal(18,4)` | percent units; no `Empty`, use `Percent?` for absent |
