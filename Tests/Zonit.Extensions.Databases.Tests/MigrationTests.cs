@@ -102,6 +102,59 @@ public class MigrationTests
         await host.StopAsync();
     }
 
+    [Fact]
+    public async Task Background_Stop_CancelsAndAwaitsAMigrationStillRunning()
+    {
+        using var database = new SqliteTestDatabase();
+        var slow = new SlowToCancelInterceptor(CreateItemsMigration.Sql);
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        AddContext<MigratingDbContext>(builder.Services, database, MigrationMode.Background, slow);
+        using var host = builder.Build();
+        var migration = host.Services.GetRequiredService<Zonit.Extensions.Databases.Migrations.MigrationGate<MigratingDbContext>>();
+
+        await host.StartAsync().WaitAsync(TestTimeout);
+        await slow.Reached.WaitAsync(TestTimeout);
+
+        // Stopped mid-migration: the host disposes the container next, so the migration has to be over by then.
+        await host.StopAsync().WaitAsync(TestTimeout);
+
+        Assert.True(migration.Start().IsCompleted);
+        Assert.Empty(await database.GetAppliedMigrationsAsync());
+    }
+
+    /// <summary>
+    /// Holds a command until it is cancelled, then takes a moment to give up, as a database round trip does.
+    /// </summary>
+    private sealed class SlowToCancelInterceptor(string marker) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Reached => _reached.Task;
+
+        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> NonQueryExecutingAsync(
+            System.Data.Common.DbCommand command,
+            Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains(marker, StringComparison.Ordinal))
+            {
+                _reached.TrySetResult();
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(500), CancellationToken.None);
+                    throw;
+                }
+            }
+
+            return result;
+        }
+    }
+
     // === Guard against concurrent runs ===
 
     [Fact]

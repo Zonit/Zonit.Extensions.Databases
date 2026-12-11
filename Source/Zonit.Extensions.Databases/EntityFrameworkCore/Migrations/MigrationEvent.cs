@@ -14,7 +14,8 @@ namespace Zonit.Extensions.Databases.SqlServer.Backgrounds;
 /// <para>
 /// The host does not wait for it: other hosted services start, and an ASP.NET Core app may serve requests, while the
 /// migration is still running. If the migration fails the exception is logged and, with the default
-/// <see cref="BackgroundServiceExceptionBehavior.StopHost"/>, the host stops.
+/// <see cref="BackgroundServiceExceptionBehavior.StopHost"/>, the host stops. On stop, a migration still running is
+/// cancelled and awaited, as in the other modes, so the container is not disposed under it.
 /// </para>
 /// <para>
 /// The migration starts in <see cref="StartAsync"/>, which takes its place in its database's lane
@@ -40,6 +41,13 @@ internal sealed class MigrationEvent<TContext>(MigrationGate<TContext> gate) : B
     }
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) => gate.Start().WaitAsync(stoppingToken);
+
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        // The base stops waiting for the migration; the migration itself runs until the gate cancels it.
+        await base.StopAsync(cancellationToken).ConfigureAwait(false);
+        await gate.StopAsync(cancellationToken).ConfigureAwait(false);
+    }
 }
 
 /// <summary>
