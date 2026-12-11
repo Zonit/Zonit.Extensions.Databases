@@ -543,6 +543,20 @@ public abstract class DatabaseRepository<TEntity> : IDatabaseRepository<TEntity>
     }
 
     /// <inheritdoc />
+    public IFilterableQuery<TEntity> Extension<TRelated>(
+        Expression<Func<TEntity, TRelated?>> navigation,
+        Expression<Func<TRelated, object?>> extensionExpression)
+        where TRelated : class
+        => AsQuery().Extension(navigation, extensionExpression);
+
+    /// <inheritdoc />
+    public IFilterableQuery<TEntity> Extension<TRelated>(
+        Expression<Func<TEntity, IEnumerable<TRelated>?>> navigation,
+        Expression<Func<TRelated, object?>> extensionExpression)
+        where TRelated : class
+        => AsQuery().Extension(navigation, extensionExpression);
+
+    /// <inheritdoc />
     public ISkippedQuery<TEntity> Skip(int count)
     {
         return AsQuery().Skip(count);

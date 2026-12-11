@@ -120,6 +120,18 @@ internal sealed class IncludableQueryWrapper<TEntity, TProperty>
     public IFilterableQuery<TEntity> Extension(Expression<Func<TEntity, object?>> extensionExpression)
         => _queryBuilder.Extension(extensionExpression);
 
+    public IFilterableQuery<TEntity> Extension<TRelated>(
+        Expression<Func<TEntity, TRelated?>> navigation,
+        Expression<Func<TRelated, object?>> extensionExpression)
+        where TRelated : class
+        => _queryBuilder.Extension(navigation, extensionExpression);
+
+    public IFilterableQuery<TEntity> Extension<TRelated>(
+        Expression<Func<TEntity, IEnumerable<TRelated>?>> navigation,
+        Expression<Func<TRelated, object?>> extensionExpression)
+        where TRelated : class
+        => _queryBuilder.Extension(navigation, extensionExpression);
+
     public IFilterableQuery<TEntity> Select(Expression<Func<TEntity, TEntity>> selector)
         => _queryBuilder.Select(selector);
 

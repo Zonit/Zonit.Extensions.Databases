@@ -59,6 +59,28 @@ internal sealed class IncludeInfo
 }
 
 /// <summary>
+/// An <c>.Extension(...)</c> of a query: the extension property of <see cref="TargetType"/>, and the navigation from
+/// the queried entity to those objects (none for the entity itself).
+/// </summary>
+internal sealed class ExtensionInfo
+{
+    /// <summary>
+    /// The extension property, a lambda over <see cref="TargetType"/>.
+    /// </summary>
+    public required LambdaExpression Property { get; init; }
+
+    /// <summary>
+    /// The type that declares the extension property: the queried entity, or the related entity.
+    /// </summary>
+    public required Type TargetType { get; init; }
+
+    /// <summary>
+    /// The path from the queried entity to the related entities, or <see langword="null"/> for the entity itself.
+    /// </summary>
+    public LambdaExpression? Navigation { get; init; }
+}
+
+/// <summary>
 /// Stores ordering information for query building.
 /// </summary>
 internal sealed class OrderingInfo
@@ -104,7 +126,7 @@ internal sealed record QueryState<TEntity> where TEntity : class
     /// <summary>
     /// List of extension expressions for lazy loading external data.
     /// </summary>
-    public IReadOnlyList<Expression<Func<TEntity, object?>>> Extensions { get; init; } = [];
+    public IReadOnlyList<ExtensionInfo> Extensions { get; init; } = [];
 
     /// <summary>
     /// Column projection expression.
@@ -193,9 +215,9 @@ internal sealed record QueryState<TEntity> where TEntity : class
     /// <summary>
     /// Creates a new state with added extension.
     /// </summary>
-    public QueryState<TEntity> WithExtension(Expression<Func<TEntity, object?>> extension)
+    public QueryState<TEntity> WithExtension(ExtensionInfo extension)
     {
-        var newExtensions = new List<Expression<Func<TEntity, object?>>>(Extensions) { extension };
+        var newExtensions = new List<ExtensionInfo>(Extensions) { extension };
         return this with { Extensions = newExtensions };
     }
 

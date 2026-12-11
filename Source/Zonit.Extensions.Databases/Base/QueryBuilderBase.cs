@@ -173,7 +173,35 @@ internal abstract class QueryBuilderBase<TEntity> :
     public IFilterableQuery<TEntity> Extension(Expression<Func<TEntity, object?>> extensionExpression)
     {
         ArgumentNullException.ThrowIfNull(extensionExpression);
-        return (IFilterableQuery<TEntity>)CreateWithState(State.WithExtension(extensionExpression));
+        return (IFilterableQuery<TEntity>)CreateWithState(State.WithExtension(new ExtensionInfo
+        {
+            Property = extensionExpression,
+            TargetType = typeof(TEntity),
+        }));
+    }
+
+    public IFilterableQuery<TEntity> Extension<TRelated>(
+        Expression<Func<TEntity, TRelated?>> navigation,
+        Expression<Func<TRelated, object?>> extensionExpression)
+        where TRelated : class
+        => RelatedExtension<TRelated>(navigation, extensionExpression);
+
+    public IFilterableQuery<TEntity> Extension<TRelated>(
+        Expression<Func<TEntity, IEnumerable<TRelated>?>> navigation,
+        Expression<Func<TRelated, object?>> extensionExpression)
+        where TRelated : class
+        => RelatedExtension<TRelated>(navigation, extensionExpression);
+
+    private IFilterableQuery<TEntity> RelatedExtension<TRelated>(LambdaExpression navigation, Expression<Func<TRelated, object?>> extensionExpression)
+    {
+        ArgumentNullException.ThrowIfNull(navigation);
+        ArgumentNullException.ThrowIfNull(extensionExpression);
+        return (IFilterableQuery<TEntity>)CreateWithState(State.WithExtension(new ExtensionInfo
+        {
+            Property = extensionExpression,
+            TargetType = typeof(TRelated),
+            Navigation = navigation,
+        }));
     }
 
     public IFilterableQuery<TEntity> Select(Expression<Func<TEntity, TEntity>> selector)

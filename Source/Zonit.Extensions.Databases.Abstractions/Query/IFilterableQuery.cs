@@ -74,6 +74,48 @@ public interface IFilterableQuery<TEntity> : IOrderableQuery<TEntity>
     /// <returns>Filterable query for further chaining.</returns>
     IFilterableQuery<TEntity> Extension(Expression<Func<TEntity, object?>> extensionExpression);
 
+    /// <summary>
+    /// Loads an extension property (see <see cref="Extension(Expression{Func{TEntity, object}})"/>) of the related
+    /// entity a single navigation points to, for example the <c>Manager</c> of each row's <c>Team</c>:
+    /// <c>.Include(x =&gt; x.Team).Extension(x =&gt; x.Team, team =&gt; team.Manager)</c>.
+    /// </summary>
+    /// <remarks>
+    /// The navigation is a path of properties: <c>x =&gt; x.Team</c>, <c>x =&gt; x.Post.Blog</c>, or through collections
+    /// <c>x =&gt; x.Teams.Select(t =&gt; t.Lead)</c>. Every navigation on it must be loaded with <c>Include</c>/
+    /// <c>ThenInclude</c> (owned and auto-included ones always are); otherwise the read throws
+    /// <see cref="InvalidOperationException"/>. The related entities of all rows are loaded with one
+    /// <c>InitializeManyAsync</c> call, as the rows themselves are.
+    /// </remarks>
+    /// <typeparam name="TRelated">The related entity type.</typeparam>
+    /// <param name="navigation">The path to the related entity.</param>
+    /// <param name="extensionExpression">The extension property of the related entity.</param>
+    /// <returns>Filterable query for further chaining.</returns>
+    IFilterableQuery<TEntity> Extension<TRelated>(
+        Expression<Func<TEntity, TRelated?>> navigation,
+        Expression<Func<TRelated, object?>> extensionExpression)
+        where TRelated : class;
+
+    /// <summary>
+    /// Loads an extension property (see <see cref="Extension(Expression{Func{TEntity, object}})"/>) of every related
+    /// entity in a collection navigation, for example the <c>Stats</c> of each row's <c>Teams</c>:
+    /// <c>.Include(x =&gt; x.Teams).Extension(x =&gt; x.Teams, team =&gt; team.Stats)</c>.
+    /// </summary>
+    /// <remarks>
+    /// The navigation is a path of properties ending in a collection: <c>x =&gt; x.Teams</c>, <c>x =&gt; x.Team.Members</c>,
+    /// or <c>x =&gt; x.Teams.SelectMany(t =&gt; t.Members)</c>. Every navigation on it must be loaded with <c>Include</c>/
+    /// <c>ThenInclude</c> (owned and auto-included ones always are); otherwise the read throws
+    /// <see cref="InvalidOperationException"/>. The related entities of all rows are loaded with one
+    /// <c>InitializeManyAsync</c> call, as the rows themselves are.
+    /// </remarks>
+    /// <typeparam name="TRelated">The element type of the collection.</typeparam>
+    /// <param name="navigation">The path to the collection.</param>
+    /// <param name="extensionExpression">The extension property of each element.</param>
+    /// <returns>Filterable query for further chaining.</returns>
+    IFilterableQuery<TEntity> Extension<TRelated>(
+        Expression<Func<TEntity, IEnumerable<TRelated>?>> navigation,
+        Expression<Func<TRelated, object?>> extensionExpression)
+        where TRelated : class;
+
     // === PROJECTION ===
 
     /// <summary>

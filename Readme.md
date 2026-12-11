@@ -626,11 +626,37 @@ public class UserExtension(IUserApi users) : IDatabaseExtension<UserModel>
 }
 ```
 
+### 4. Extensions of Related Entities
+
+An extension property can sit on an entity the query includes. Name the navigation, then the property:
+
+```csharp
+var organization = await repo
+    .Include(x => x.Teams).ThenInclude(t => t.Members)
+    .Include(x => x.Field)
+    .Extension(x => x.Field, f => f.Curator)                               // single navigation
+    .Extension(x => x.Teams, t => t.Stats)                                 // every team
+    .Extension(x => x.Teams.SelectMany(t => t.Members), m => m.Profile)    // every member of every team
+    .Where(x => x.Id == organizationId)
+    .GetFirstAsync();
+```
+
+- The navigation is a path of properties: `x => x.Field`, `x => x.Post.Blog`, `x => x.Teams`, `x => x.Team.Members`,
+  `x => x.Teams.Select(t => t.Lead)` or `x => x.Teams.SelectMany(t => t.Members)`. It is read on the loaded rows,
+  nothing is compiled.
+- Every navigation on the path must be loaded by the query (`Include`, then `ThenInclude` for each further step,
+  filtered includes too; owned and auto-included navigations always are). A path the query does not load fails the
+  read and names the `Include` to add.
+- The related entities of all rows are loaded like the rows themselves: one `InitializeManyAsync` call per
+  `.Extension(...)` with the distinct ids, in one DI scope. Three extensions on three levels are three calls, however
+  many rows and related entities the read returns. Pages (`ToPageAsync`) load them too.
+
 ### Errors
 
 An extension that cannot load fails the read with `InvalidOperationException` instead of leaving the property `null`:
 no `IDatabaseExtension<T>` registered for the property type (also when the read returns no rows), an expression
-that does not select a property of the entity, or no `Guid` `{Property}Id` next to the property.
+that does not select a property of the entity, no `Guid` `{Property}Id` next to the property, a navigation that is
+not a path of properties, or one the query does not include.
 
 
 ## :package: Value Objects Support
@@ -1103,6 +1129,9 @@ EF Core 11 changes that concern your own code rather than this library (see the
   every term compiled a new query and a new plan.
 - **Pages**: `ToPageAsync` and `ToLastPageAsync` on `IOrderedQuery<TEntity>` return a `Page<T>` (see [Pages](#pages)).
   A custom implementation of `IOrderedQuery<TEntity>` must add them.
+- **Extensions of related entities**: `.Extension(navigation, property)` on `IFilterableQuery<TEntity>` and
+  `IDatabaseRepository<TEntity>` (see [Extensions of Related Entities](#4-extensions-of-related-entities)). A custom
+  implementation of those interfaces must add the two overloads.
 
 ### Coming from 1.1.4 or earlier
 
