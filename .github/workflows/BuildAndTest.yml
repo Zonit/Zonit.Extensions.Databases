@@ -14,8 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
-    # The SQL Server tests (Tests/.../SqlServer) run against this container. It lives for this job only, so its
-    # password is not a secret; it changes with every run.
+    # The integration tests run against these containers, once per provider. They live for this job only, so their
+    # passwords are not secrets; they change with every run.
     services:
       sqlserver:
         image: mcr.microsoft.com/mssql/server:2022-latest
@@ -30,10 +30,23 @@ jobs:
           --health-timeout 5s
           --health-retries 20
 
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: "Zonit-${{ github.run_id }}-Ci1!"
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 20
+
     env:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
       ZONIT_TEST_SQLSERVER: "Server=localhost,1433;User ID=sa;Password=Zonit-${{ github.run_id }}-Ci1!;TrustServerCertificate=True"
+      ZONIT_TEST_POSTGRESQL: "Host=localhost;Port=5432;Username=postgres;Password=Zonit-${{ github.run_id }}-Ci1!"
 
     steps:
       - uses: actions/checkout@v4
@@ -53,7 +66,7 @@ jobs:
           dotnet test Zonit.Extensions.Databases.sln -c Release --no-build
           --logger "trx;LogFileName=results.trx" --results-directory TestResults
 
-      # A skipped SQL Server test would look like a pass: fail when any test did not run.
+      # A skipped integration test would look like a pass: fail when any test did not run.
       - name: Check that every test ran
         shell: bash
         run: |
@@ -62,7 +75,7 @@ jobs:
           executed=$(echo "$counters" | grep -o ' executed="[0-9]*"' | grep -o '[0-9]*')
           echo "Executed $executed of $total tests."
           if [ "$total" != "$executed" ]; then
-            echo "::error::$((total - executed)) tests were skipped. The SQL Server tests need ZONIT_TEST_SQLSERVER."
+            echo "::error::$((total - executed)) tests were skipped. The integration tests need ZONIT_TEST_SQLSERVER and ZONIT_TEST_POSTGRESQL."
             exit 1
           fi
 

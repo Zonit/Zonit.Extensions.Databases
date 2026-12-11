@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Source\Zonit.Extensions.Databases.SqlServer\Zonit.Extensions.Databases.SqlServer.csproj" />
+    <ProjectReference Include="..\..\Source\Zonit.Extensions.Databases.PostgreSql\Zonit.Extensions.Databases.PostgreSql.csproj" />
     <ProjectReference Include="..\..\Source\Zonit.Extensions.Databases.Abstractions\Zonit.Extensions.Databases.Abstractions.csproj" />
   </ItemGroup>
 

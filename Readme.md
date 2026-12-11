@@ -20,6 +20,18 @@ Install-Package Zonit.Extensions.Databases.SqlServer
 ![NuGet Version](https://img.shields.io/nuget/v/Zonit.Extensions.Databases.SqlServer.svg)
 ![NuGet](https://img.shields.io/nuget/dt/Zonit.Extensions.Databases.SqlServer.svg)
 
+### PostgreSQL Implementation
+```
+Install-Package Zonit.Extensions.Databases.PostgreSql
+```
+![NuGet Version](https://img.shields.io/nuget/v/Zonit.Extensions.Databases.PostgreSql.svg)
+![NuGet](https://img.shields.io/nuget/dt/Zonit.Extensions.Databases.PostgreSql.svg)
+
+Both providers bring in `Zonit.Extensions.Databases`, the EF Core code they share (query builder, repository, startup
+migrations, conventions), at exactly their own version. Everything in this Readme works on both unless a section names
+one provider; the SQL Server names (`SqlServerRepository`, `AddDbSqlServer`) have PostgreSQL twins
+(`PostgreSqlRepository`, `AddDbPostgreSql`) with the same members. See [PostgreSQL](#postgresql) for what differs.
+
 ### Versions
 
 The package major tracks .NET and EF Core:
@@ -236,7 +248,11 @@ context, as the [EF Core documentation](https://learn.microsoft.com/en-us/ef/cor
 recommends, and throw if it fails again. For a query that keeps failing on frequently changing data, use
 `AsSingleQuery()`.
 
-### Full-Text Search (SQL Server)
+### Full-Text Search
+
+`WhereFullText` and `WhereFreeText` filter by the database's full-text search. The term is sent as a parameter.
+
+#### On SQL Server
 
 `WhereFullText` (`CONTAINS`) and `WhereFreeText` (`FREETEXT`) filter by a full-text index:
 
@@ -276,6 +292,40 @@ var ranked = await context.Blogs
 
 See [Full-text search](https://learn.microsoft.com/en-us/ef/core/providers/sql-server/full-text-search) in the EF Core
 documentation.
+
+#### On PostgreSQL
+
+`WhereFullText` is `to_tsvector(config, column) @@ websearch_to_tsquery(config, @term)`: the term takes web search
+syntax (words, `"quoted phrases"`, `or`, `-excluded`). `WhereFreeText` is the same with `plainto_tsquery`: every word of
+the term must occur. No index is required, but without one every row is scanned.
+
+The text search configuration (`config`) decides how words are normalized. It is `simple` by default (lower-cased, no
+stemming, so `cat` does not find `cats`), set for the application or a context with `FullTextConfiguration`, and per
+call as a third argument:
+
+```json
+{ "Database": { "FullTextConfiguration": "english" } }
+```
+
+```csharp
+using Zonit.Extensions.Databases.PostgreSql;
+
+var english = await repo.AsQuery().WhereFullText(x => x.Body, "running cats").ToListAsync();      // the context's config
+var polish = await repo.AsQuery().WhereFullText(x => x.Body, "biegnące koty", "polish").ToListAsync(); // this call only
+```
+
+The configuration is written into the SQL as a literal, so a GIN index on the same expression is used:
+
+```csharp
+modelBuilder.Entity<Article>()
+    .HasIndex(a => a.Body)
+    .HasMethod("GIN")
+    .IsTsVectorExpressionIndex("english");
+```
+
+For ranking (`ts_rank`), several columns with weights, or a stored `tsvector` column, write a repository method with
+Npgsql's [full-text functions](https://www.npgsql.org/efcore/mapping/full-text-search.html). A context whose options
+you build yourself sets its configuration with `options.UseZonitFullTextConfiguration("english")`.
 
 
 ## :gear: CRUD Operations
@@ -833,6 +883,39 @@ Startup migrations publish metrics and traces under the name of the assembly tha
 - Code that finds the library's `MigrationEvent<TContext>` hosted services by type name, to migrate before startup, finds them only in `Background` mode. In `Gated` mode it finds nothing and no longer holds up startup; the gate keeps the app off the old schema instead.
 
 
+## :elephant: PostgreSQL
+
+```csharp
+builder.Services.AddDbPostgreSql<DatabaseContext>();
+builder.Services.AddTransient<IBlogRepository, BlogRepository>();
+
+internal class BlogRepository(RepositoryContext<DatabaseContext> context)
+    : PostgreSqlRepository<Blog, DatabaseContext>(context), IBlogRepository;
+
+public class DatabaseContext(DbContextOptions<DatabaseContext> options)
+    : Zonit.Extensions.Databases.PostgreSql.DatabaseContextBase<DatabaseContext>(options);
+```
+
+`AddDbPostgreSql` reads the same `Database` section (`PostgreSqlDatabaseOptions`), with the context sections, the
+migration settings and the health check described above. `Server` is the host; `Port` defaults to 5432; `Parameters`
+takes Npgsql keywords (`SSL Mode=Require;Maximum Pool Size=50`); `FullTextConfiguration` is described in
+[Full-Text Search](#on-postgresql). The second delegate configures Npgsql
+(`npgsql => npgsql.EnableRetryOnFailure()`), the third the whole `DbContextOptionsBuilder`.
+
+What differs from SQL Server:
+
+- **String comparisons are case-sensitive.** `Where(x => x.Name == "ann")` does not find `Ann`, and `Contains`/
+  `StartsWith` are case-sensitive too. Use `EF.Functions.ILike` in a repository method, a `citext` column, or a
+  case-insensitive collation.
+- **`DateTimeOffset` is `timestamp with time zone`**, which keeps the instant, not the offset: values read back in
+  UTC, and Npgsql refuses to write an offset other than zero (`DeletedAt` is always written in UTC).
+- **Value objects map to the same columns** as on SQL Server: `IpAddress` `varchar(45)`, `Country` `char(2)`, `Percent`
+  `numeric(18,4)`. `IpAddress` is not `inet`: `inet` cannot hold `IpAddress.Empty` except as `NULL`, which EF Core
+  does not allow for a non-nullable value object.
+- **Migrations are per provider.** A context's migrations hold provider-specific SQL; to target both, keep a
+  migrations assembly per provider (`npgsql => npgsql.MigrationsAssembly("App.Migrations.PostgreSql")`).
+
+
 ## :arrow_up: Upgrading to 11.0
 
 Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10.0`.
@@ -957,6 +1040,23 @@ EF Core 11 changes that concern your own code rather than this library (see the
 - New migrations get class names with the migration ID (`_20261118152232_AddBlog`), and the EF tools packages no longer
   bring in `Microsoft.EntityFrameworkCore.Design`: reference it in the project you run `dotnet ef` against.
 
+### Coming from 11.0.0-preview.1
+
+- **The shared EF Core code moved into `Zonit.Extensions.Databases`**, which the provider packages bring in. The public
+  SQL Server names (`SqlServerRepository`, `DatabaseContextBase`, `RepositoryContext`, `ModelBuilderExtensions`,
+  `AddDbSqlServer`) keep their namespaces. Types that only the library used are internal now: the value converters,
+  `SoftDeleteQueryFilterConvention`, `QueryBuilderBase`, `QueryState`, `IncludeInfo`, `OrderingInfo`.
+- **`CompatibilityLevel` moved to `SqlServerDatabaseOptions`.** The `Database:CompatibilityLevel` key is unchanged;
+  code that set `DatabaseOptions.CompatibilityLevel` configures `SqlServerDatabaseOptions` instead.
+  `DatabaseOptions.Port` is `int?`: `null` (the default) means the provider's port.
+- **Telemetry and log names** are `Zonit.Extensions.Databases` and `Zonit.Extensions.Databases.Migrations.MigrationGate`
+  (see [Observability](#observability)).
+- **`AddDbMigration<TContext>()`** registers a startup migration for a context you register yourself, on any provider;
+  `AddDbMigrationSqlServer` forwards to it.
+- **`UpdateRangeAsync` returns `int`**, 0 when no row changed (was `int?`, `null`).
+- **Full-text terms are parameters.** `WhereFullText`/`WhereFreeText` used to put the term into the SQL as a literal, so
+  every term compiled a new query and a new plan.
+
 ### Coming from 1.1.4 or earlier
 
 11.0 includes the 1.1.5 changes:
@@ -974,13 +1074,16 @@ See the `Example` project included in the repository.
 
 ## :test_tube: Running the tests
 
-`dotnet test` runs the unit tests on SQLite and the in-memory provider. The SQL Server tests (column types, bulk
-statements, split queries, migrations, one database per context) run when `ZONIT_TEST_SQLSERVER` holds a connection
-string without a database; each test creates its own database and drops it:
+`dotnet test` runs the unit tests on SQLite and the in-memory provider, and checks the SQL each provider sends without
+a server. The integration tests (column types, bulk statements, split queries, migrations, one database per context,
+PostgreSQL full-text search) run once per provider whose server is set, as a connection string without a database;
+each test creates its own database and drops it. The others are reported as skipped:
 
 ```powershell
 $env:ZONIT_TEST_SQLSERVER = 'Server=(localdb)\MSSQLLocalDB;Integrated Security=True'
+$env:ZONIT_TEST_POSTGRESQL = 'Host=localhost;Username=postgres;Password=<password>'
 dotnet test
 ```
 
-The *Build and Test* workflow runs all of them against a SQL Server container on every pull request.
+The *Build and Test* workflow runs all of them against SQL Server and PostgreSQL containers on every pull request, and
+fails when any test was skipped.

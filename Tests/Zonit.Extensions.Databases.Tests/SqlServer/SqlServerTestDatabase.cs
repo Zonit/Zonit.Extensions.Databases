@@ -1,4 +1,5 @@
 using Microsoft.Data.SqlClient;
+using Zonit.Extensions.Databases.Tests.Integration;
 
 namespace Zonit.Extensions.Databases.Tests.SqlServer;
 
@@ -11,7 +12,7 @@ namespace Zonit.Extensions.Databases.Tests.SqlServer;
 /// <c>Server=localhost,1433;User ID=sa;Password=...;TrustServerCertificate=True</c>. Without it the SQL Server tests are
 /// skipped; CI sets it to a SQL Server container.
 /// </remarks>
-public sealed class SqlServerTestDatabase : IDisposable
+public sealed class SqlServerTestDatabase : IIntegrationDatabase
 {
     public const string ServerVariable = "ZONIT_TEST_SQLSERVER";
 
@@ -37,6 +38,17 @@ public sealed class SqlServerTestDatabase : IDisposable
         SqlConnection.ClearAllPools();
         Execute($"IF DB_ID(N'{Name}') IS NOT NULL BEGIN ALTER DATABASE [{Name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{Name}]; END");
     }
+
+    public bool TableExists(string table)
+    {
+        using var connection = new SqlConnection(ConnectionString);
+        connection.Open();
+        using var command = new SqlCommand("SELECT COUNT(*) FROM sys.tables WHERE name = @table", connection);
+        command.Parameters.AddWithValue("@table", table);
+        return (int)command.ExecuteScalar()! == 1;
+    }
+
+    public string CountSql(string table) => $"SELECT COUNT(*) AS [Value] FROM {table}";
 
     /// <summary>
     /// Runs a scalar query in this database.
@@ -85,17 +97,5 @@ public sealed class SqlServerTestDatabase : IDisposable
         connection.Open();
         using var command = new SqlCommand(sql, connection);
         command.ExecuteNonQuery();
-    }
-}
-
-/// <summary>
-/// A test that needs a real SQL Server: skipped unless <see cref="SqlServerTestDatabase.ServerVariable"/> is set.
-/// </summary>
-public sealed class SqlServerFactAttribute : FactAttribute
-{
-    public SqlServerFactAttribute()
-    {
-        if (SqlServerTestDatabase.Server is null)
-            Skip = $"Set {SqlServerTestDatabase.ServerVariable} to a SQL Server connection string (without a database) to run it.";
     }
 }

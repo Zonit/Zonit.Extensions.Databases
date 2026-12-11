@@ -3,30 +3,32 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
-using Zonit.Extensions.Databases.SqlServer;
+using Zonit.Extensions.Databases.EntityFrameworkCore;
 using Zonit.Extensions.Databases.Migrations;
 using Zonit.Extensions.Databases.Tests.Infrastructure;
 
-namespace Zonit.Extensions.Databases.Tests.SqlServer;
+namespace Zonit.Extensions.Databases.Tests.Integration;
 
 /// <summary>
-/// The paths SQLite and the in-memory provider cannot cover: SQL Server column types, bulk statements with ordering and
-/// paging, split queries, migrations and their locks, one database per context. Skipped unless
-/// <see cref="SqlServerTestDatabase.ServerVariable"/> is set.
+/// The paths SQLite and the in-memory provider cannot cover, on every real provider: column types, bulk statements
+/// with ordering and paging, split queries, migrations and their locks, one database per context. Each test runs once
+/// per provider whose server is configured (<c>ZONIT_TEST_SQLSERVER</c>, <c>ZONIT_TEST_POSTGRESQL</c>) and is skipped
+/// for the others.
 /// </summary>
-[Trait("Category", "SqlServer")]
-public sealed class SqlServerIntegrationTests
+[Trait("Category", "Integration")]
+public sealed class ProviderIntegrationTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
 
     // === Column types ===
 
-    [SqlServerFact]
-    public async Task ValueObjects_HaveTheirColumnTypes_AndRoundTrip()
+    [Theory, SqlServerData, PostgreSqlData]
+    public async Task ValueObjects_HaveTheirColumnTypes_AndRoundTrip(string providerName)
     {
-        using var database = new SqlServerTestDatabase();
-        await using var provider = Services<ValueContext>(database);
-        var factory = provider.GetRequiredService<IDbContextFactory<ValueContext>>();
+        var provider = IntegrationProvider.Get(providerName);
+        using var database = provider.CreateDatabase();
+        await using var services = Services<ValueContext>(provider, database);
+        var factory = services.GetRequiredService<IDbContextFactory<ValueContext>>();
 
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -44,7 +46,7 @@ public sealed class SqlServerIntegrationTests
         Assert.Equal("varchar(120) NOT NULL", database.ColumnType("Values", "Key"));
         Assert.Equal("varchar(512) NOT NULL", database.ColumnType("Values", "Agent"));
 
-        var rows = await new Repository<ValueRow, ValueContext>(factory, provider).OrderBy(v => v.Id).ToListAsync();
+        var rows = await provider.Repository<ValueRow, ValueContext>(factory, services).OrderBy(v => v.Id).ToListAsync();
 
         Assert.Equal(new IpAddress("2001:db8::1"), rows[0].Ip);
         Assert.Equal("PL", rows[0].Country.Value);
@@ -63,13 +65,14 @@ public sealed class SqlServerIntegrationTests
 
     // === Bulk statements ===
 
-    [SqlServerFact]
-    public async Task DeleteRange_OrderBySkipTake_DeletesThatPage()
+    [Theory, SqlServerData, PostgreSqlData]
+    public async Task DeleteRange_OrderBySkipTake_DeletesThatPage(string providerName)
     {
-        using var database = new SqlServerTestDatabase();
-        await using var provider = Services<BlogContext>(database);
-        var factory = await SeedAsync(provider);
-        var counters = new Repository<Counter, BlogContext>(factory, provider);
+        var provider = IntegrationProvider.Get(providerName);
+        using var database = provider.CreateDatabase();
+        await using var services = Services<BlogContext>(provider, database);
+        var factory = await SeedAsync(services);
+        var counters = provider.Repository<Counter, BlogContext>(factory, services);
 
         var deleted = await counters.OrderBy(c => c.Name).Skip(1).Take(2).DeleteRangeAsync();
 
@@ -77,13 +80,14 @@ public sealed class SqlServerIntegrationTests
         Assert.Equal(["a", "d", "e"], (await counters.OrderBy(c => c.Name).ToListAsync()).Select(c => c.Name));
     }
 
-    [SqlServerFact]
-    public async Task SoftDeleteRange_OrderBySkipTake_MarksThatPageOfTheRowsNotDeletedYet()
+    [Theory, SqlServerData, PostgreSqlData]
+    public async Task SoftDeleteRange_OrderBySkipTake_MarksThatPageOfTheRowsNotDeletedYet(string providerName)
     {
-        using var database = new SqlServerTestDatabase();
-        await using var provider = Services<BlogContext>(database);
-        var factory = await SeedAsync(provider);
-        var notes = new Repository<Note, BlogContext>(factory, provider);
+        var provider = IntegrationProvider.Get(providerName);
+        using var database = provider.CreateDatabase();
+        await using var services = Services<BlogContext>(provider, database);
+        var factory = await SeedAsync(services);
+        var notes = provider.Repository<Note, BlogContext>(factory, services);
         var b = (await notes.Where(n => n.Name == "b").GetFirstAsync())!;
         Assert.True(await notes.SoftDeleteAsync(b.Id));
         var bDeletedAt = (await notes.AsQuery().OnlyDeleted().GetFirstAsync())!.DeletedAt;
@@ -98,13 +102,14 @@ public sealed class SqlServerIntegrationTests
         Assert.Equal(bDeletedAt, marked[0].DeletedAt);
     }
 
-    [SqlServerFact]
-    public async Task DeleteRange_SoftDeletableEntity_OrderBySkipTake_DeletesThatPageOfEveryRow()
+    [Theory, SqlServerData, PostgreSqlData]
+    public async Task DeleteRange_SoftDeletableEntity_OrderBySkipTake_DeletesThatPageOfEveryRow(string providerName)
     {
-        using var database = new SqlServerTestDatabase();
-        await using var provider = Services<BlogContext>(database);
-        var factory = await SeedAsync(provider);
-        var notes = new Repository<Note, BlogContext>(factory, provider);
+        var provider = IntegrationProvider.Get(providerName);
+        using var database = provider.CreateDatabase();
+        await using var services = Services<BlogContext>(provider, database);
+        var factory = await SeedAsync(services);
+        var notes = provider.Repository<Note, BlogContext>(factory, services);
         var b = (await notes.Where(n => n.Name == "b").GetFirstAsync())!;
         Assert.True(await notes.SoftDeleteAsync(b.Id));
 
@@ -115,19 +120,20 @@ public sealed class SqlServerIntegrationTests
         Assert.Equal(["a", "d", "e"], (await notes.AsQuery().WithDeleted().OrderBy(n => n.Name).ToListAsync()).Select(n => n.Name));
     }
 
-    [SqlServerFact]
-    public async Task UpdateRange_OrderByDescendingTake_UpdatesThatPage_AndKeepsAConcurrentChange()
+    [Theory, SqlServerData, PostgreSqlData]
+    public async Task UpdateRange_OrderByDescendingTake_UpdatesThatPage_AndKeepsAConcurrentChange(string providerName)
     {
-        using var database = new SqlServerTestDatabase();
-        await using var provider = Services<BlogContext>(database);
-        var factory = await SeedAsync(provider);
-        var counters = new Repository<Counter, BlogContext>(factory, provider);
+        var provider = IntegrationProvider.Get(providerName);
+        using var database = provider.CreateDatabase();
+        await using var services = Services<BlogContext>(provider, database);
+        var factory = await SeedAsync(services);
+        var counters = provider.Repository<Counter, BlogContext>(factory, services);
 
         var updated = await counters.OrderByDescending(c => c.Name).Take(2).UpdateRangeAsync(c =>
         {
             // Another writer changes another column of the row after it was loaded.
             using var other = factory.CreateDbContext();
-            other.Counters.Where(x => x.Id == c.Id).ExecuteUpdate(s => s.SetProperty(x => x.Label, "concurrent"));
+            other.Set<Counter>().Where(x => x.Id == c.Id).ExecuteUpdate(s => s.SetProperty(x => x.Label, "concurrent"));
             c.Hits = 7;
         });
 
@@ -139,14 +145,15 @@ public sealed class SqlServerIntegrationTests
 
     // === Reads ===
 
-    [SqlServerFact]
-    public async Task Include_CollectionWithPaging_LoadsTheWholeCollectionsOfThatPage()
+    [Theory, SqlServerData, PostgreSqlData]
+    public async Task Include_CollectionWithPaging_LoadsTheWholeCollectionsOfThatPage(string providerName)
     {
-        using var database = new SqlServerTestDatabase();
-        await using var provider = Services<BlogContext>(database);
-        var factory = await SeedAsync(provider);
+        var provider = IntegrationProvider.Get(providerName);
+        using var database = provider.CreateDatabase();
+        await using var services = Services<BlogContext>(provider, database);
+        var factory = await SeedAsync(services);
 
-        var page = await new Repository<Post, BlogContext>(factory, provider)
+        var page = await provider.Repository<Post, BlogContext>(factory, services)
             .Include(p => p.Comments)
             .OrderBy(p => p.Title)
             .Skip(1)
@@ -158,13 +165,14 @@ public sealed class SqlServerIntegrationTests
         Assert.Equal(["x", "y", "z"], post.Comments.Select(c => c.Text).Order());
     }
 
-    [SqlServerFact]
-    public async Task SoftDelete_HidesTheRow_RestoreBringsItBack()
+    [Theory, SqlServerData, PostgreSqlData]
+    public async Task SoftDelete_HidesTheRow_RestoreBringsItBack(string providerName)
     {
-        using var database = new SqlServerTestDatabase();
-        await using var provider = Services<BlogContext>(database);
-        var factory = await SeedAsync(provider);
-        var posts = new Repository<Post, BlogContext>(factory, provider);
+        var provider = IntegrationProvider.Get(providerName);
+        using var database = provider.CreateDatabase();
+        await using var services = Services<BlogContext>(provider, database);
+        var factory = await SeedAsync(services);
+        var posts = provider.Repository<Post, BlogContext>(factory, services);
         var first = (await posts.Where(p => p.Title == "first").GetFirstAsync())!;
 
         Assert.True(await posts.SoftDeleteAsync(first.Id));
@@ -177,13 +185,14 @@ public sealed class SqlServerIntegrationTests
 
     // === Edits (#4) ===
 
-    [SqlServerFact]
-    public async Task Update_GraphWithTwoCopiesOfOneRow_Saves_AndUpdateByIdWritesOnlyTheChangedColumn()
+    [Theory, SqlServerData, PostgreSqlData]
+    public async Task Update_GraphWithTwoCopiesOfOneRow_Saves_AndUpdateByIdWritesOnlyTheChangedColumn(string providerName)
     {
-        using var database = new SqlServerTestDatabase();
-        await using var provider = Services<BlogContext>(database);
-        var factory = await SeedAsync(provider);
-        var posts = new Repository<Post, BlogContext>(factory, provider);
+        var provider = IntegrationProvider.Get(providerName);
+        using var database = provider.CreateDatabase();
+        await using var services = Services<BlogContext>(provider, database);
+        var factory = await SeedAsync(services);
+        var posts = provider.Repository<Post, BlogContext>(factory, services);
 
         var post = (await posts.Include(p => p.Comments).ThenInclude(c => c.Author).Where(p => p.Title == "second").GetFirstAsync())!;
         Assert.NotSame(post.Comments[0].Author, post.Comments[1].Author);
@@ -194,7 +203,7 @@ public sealed class SqlServerIntegrationTests
         await posts.UpdateAsync(post.Id, p =>
         {
             using var other = factory.CreateDbContext();
-            other.Posts.Where(x => x.Id == p.Id).ExecuteUpdate(s => s.SetProperty(x => x.Title, "renamed"));
+            other.Set<Post>().Where(x => x.Id == p.Id).ExecuteUpdate(s => s.SetProperty(x => x.Title, "renamed"));
             p.Hits = 3;
         });
 
@@ -205,13 +214,14 @@ public sealed class SqlServerIntegrationTests
 
     // === Migrations ===
 
-    [SqlServerFact]
-    public async Task GatedMigration_RunsAtStartup_QueriesWaitForIt_AndTheHealthCheckIsHealthy()
+    [Theory, SqlServerData, PostgreSqlData]
+    public async Task GatedMigration_RunsAtStartup_QueriesWaitForIt_AndTheHealthCheckIsHealthy(string providerName)
     {
-        using var database = new SqlServerTestDatabase();
+        var provider = IntegrationProvider.Get(providerName);
+        using var database = provider.CreateDatabase();
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Database:Raw"] = database.ConnectionString });
-        builder.Services.AddDbSqlServer<MigratingDbContext>(migration => migration.Mode = MigrationMode.Gated);
+        provider.AddDb<MigratingDbContext>(builder.Services, migration => migration.Mode = MigrationMode.Gated);
         builder.Services.AddHealthChecks();
         using var host = builder.Build();
 
@@ -220,7 +230,7 @@ public sealed class SqlServerIntegrationTests
         var factory = host.Services.GetRequiredService<IDbContextFactory<MigratingDbContext>>();
         await using (var db = await factory.CreateDbContextAsync())
         {
-            Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM Items").SingleAsync().WaitAsync(Timeout));
+            Assert.Equal(0, await db.Database.SqlQueryRaw<int>(database.CountSql("Items")).SingleAsync().WaitAsync(Timeout));
             Assert.Equal([CreateItemsMigration.Id], await db.Database.GetAppliedMigrationsAsync());
         }
 
@@ -230,40 +240,41 @@ public sealed class SqlServerIntegrationTests
         await host.StopAsync();
     }
 
-    [SqlServerFact]
-    public async Task TwoContexts_OnTwoDatabases_EachMigratesItsOwn()
+    [Theory, SqlServerData, PostgreSqlData]
+    public async Task TwoContexts_OnTwoDatabases_EachMigratesItsOwn(string providerName)
     {
-        using var shared = new SqlServerTestDatabase();
-        using var other = new SqlServerTestDatabase();
+        var provider = IntegrationProvider.Get(providerName);
+        using var shared = provider.CreateDatabase();
+        using var other = provider.CreateDatabase();
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Database:Raw"] = shared.ConnectionString,
             [$"Database:Contexts:{nameof(OtherMigratingDbContext)}:Raw"] = other.ConnectionString,
         });
-        builder.Services.AddDbSqlServer<MigratingDbContext>(migration => migration.Mode = MigrationMode.Blocking);
-        builder.Services.AddDbSqlServer<OtherMigratingDbContext>(migration => migration.Mode = MigrationMode.Blocking);
+        provider.AddDb<MigratingDbContext>(builder.Services, migration => migration.Mode = MigrationMode.Blocking);
+        provider.AddDb<OtherMigratingDbContext>(builder.Services, migration => migration.Mode = MigrationMode.Blocking);
         using var host = builder.Build();
 
         await host.StartAsync().WaitAsync(Timeout);
 
-        Assert.Equal(1, shared.Scalar<int>("SELECT COUNT(*) FROM sys.tables WHERE name = 'Items'"));
-        Assert.Equal(0, shared.Scalar<int>("SELECT COUNT(*) FROM sys.tables WHERE name = 'Others'"));
-        Assert.Equal(1, other.Scalar<int>("SELECT COUNT(*) FROM sys.tables WHERE name = 'Others'"));
-        Assert.Equal(0, other.Scalar<int>("SELECT COUNT(*) FROM sys.tables WHERE name = 'Items'"));
+        Assert.True(shared.TableExists("Items"));
+        Assert.False(shared.TableExists("Others"));
+        Assert.True(other.TableExists("Others"));
+        Assert.False(other.TableExists("Items"));
 
         await host.StopAsync();
     }
 
     // === Helpers ===
 
-    private static ServiceProvider Services<TContext>(SqlServerTestDatabase database) where TContext : DbContext
+    private static ServiceProvider Services<TContext>(IntegrationProvider provider, IIntegrationDatabase database) where TContext : DbContext
     {
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Database:Raw"] = database.ConnectionString })
             .Build());
-        services.AddDbSqlServer<TContext>(migration => migration.AutoMigrate = false);
+        provider.AddDb<TContext>(services, migration => migration.AutoMigrate = false);
         return services.BuildServiceProvider();
     }
 
@@ -308,7 +319,7 @@ public sealed class SqlServerIntegrationTests
         public UserAgent Agent { get; set; }
     }
 
-    public sealed class ValueContext(DbContextOptions<ValueContext> options) : DatabaseContextBase<ValueContext>(options)
+    public sealed class ValueContext(DbContextOptions<ValueContext> options) : IntegrationContext(options)
     {
         public DbSet<ValueRow> Values => Set<ValueRow>();
 
@@ -358,7 +369,7 @@ public sealed class SqlServerIntegrationTests
         public Author? Author { get; set; }
     }
 
-    public sealed class BlogContext(DbContextOptions<BlogContext> options) : DatabaseContextBase<BlogContext>(options)
+    public sealed class BlogContext(DbContextOptions<BlogContext> options) : IntegrationContext(options)
     {
         public DbSet<Author> Authors => Set<Author>();
         public DbSet<Post> Posts => Set<Post>();
@@ -374,8 +385,24 @@ public sealed class SqlServerIntegrationTests
         }
     }
 
-    private sealed class Repository<TEntity, TContext>(IDbContextFactory<TContext> factory, IServiceProvider services)
-        : SqlServerRepository<TEntity, TContext>(factory, services)
-        where TEntity : class
-        where TContext : DbContext;
+    /// <summary>
+    /// The conventions every provider's <c>DatabaseContextBase</c> applies (value objects, the soft-delete filter,
+    /// ignored extension properties), so one model runs on each provider. <c>ProviderContextBaseTests</c> checks that
+    /// the provider bases apply exactly these.
+    /// </summary>
+    public abstract class IntegrationContext(DbContextOptions options) : DbContext(options)
+    {
+        protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+        {
+            ModelConventions.UseValueObjectConventions(configurationBuilder);
+            ModelConventions.UseSoftDeleteFilter(configurationBuilder);
+            base.ConfigureConventions(configurationBuilder);
+        }
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            ModelConventions.IgnoreExtensionProperties(modelBuilder);
+            base.OnModelCreating(modelBuilder);
+        }
+    }
 }

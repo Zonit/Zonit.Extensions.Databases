@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<TargetFramework>net11.0</TargetFramework>
+		<PackageId>Zonit.Extensions.Databases.PostgreSql</PackageId>
+		<Title>Zonit.Extensions.Databases.PostgreSql</Title>
+		<Description>PostgreSQL provider for Zonit.Extensions.Databases - Entity Framework Core (Npgsql) repository with fluent query API, ThenInclude, DTO mapping, pagination, startup migrations and full-text search.</Description>
+		<PackageTags>Zonit;Repository;CRUD;Database;PostgreSQL;Postgres;Npgsql;EFCore;EntityFramework;FluentAPI;ThenInclude</PackageTags>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\Zonit.Extensions.Databases\Zonit.Extensions.Databases.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<InternalsVisibleTo Include="Zonit.Extensions.Databases.Tests" />
+	</ItemGroup>
+</Project>
