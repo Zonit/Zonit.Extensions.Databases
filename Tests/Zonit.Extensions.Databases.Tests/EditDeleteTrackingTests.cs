@@ -301,7 +301,50 @@ public sealed class EditDeleteTrackingTests : IDisposable
         Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS \"Value\" FROM \"Link\"").SingleAsync());
     }
 
+    [Fact]
+    public async Task HardDelete_Entity_MissingRow_ReturnsFalse()
+    {
+        var repository = new PostRepository(CreateFactory());
+
+        Assert.False(await repository.DeleteAsync(new Post { Id = Guid.NewGuid(), Title = "Never saved" }));
+    }
+
+    [Fact]
+    public async Task HardDelete_ById_RowGoneBeforeTheSave_ReturnsFalse()
+    {
+        // Another writer removes the row after the lookup: the DELETE affects no row.
+        var repository = new PostRepository(CreateFactory(beforeSave: DeleteThePostConcurrently));
+
+        Assert.False(await repository.DeleteAsync(PostId));
+    }
+
+    [Fact]
+    public async Task HardDelete_Entity_ChangedConcurrencyToken_Throws()
+    {
+        var factory = CreateFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Notes.Add(new Note { Id = PostId, Text = "one", Version = 1 });
+            await db.SaveChangesAsync();
+        }
+
+        var repository = new NoteRepository(factory);
+        var note = (await repository.GetByIdAsync(PostId))!;
+        await using (var other = await factory.CreateDbContextAsync())
+            await other.Notes.ExecuteUpdateAsync(s => s.SetProperty(n => n.Version, 2));
+
+        // The row exists: a changed token is a real conflict, not a missing row.
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => repository.DeleteAsync(note));
+    }
+
     // === Helpers ===
+
+    private void DeleteThePostConcurrently()
+    {
+        using var other = CreateFactory().CreateDbContext();
+        other.Comments.ExecuteDelete();
+        other.Posts.IgnoreQueryFilters().ExecuteDelete();
+    }
 
     private static Task<Post> LoadPostWithCommentAuthorsAsync(PostRepository repository)
         => repository.Include(p => p.Comments).ThenInclude(c => c.Author).GetFirstAsync()!;
@@ -321,13 +364,15 @@ public sealed class EditDeleteTrackingTests : IDisposable
     private List<string> PostUpdates()
         => _commands.Where(sql => sql.TrimStart().StartsWith("UPDATE \"Posts\"", StringComparison.Ordinal)).ToList();
 
-    private IDbContextFactory<BlogContext> CreateFactory(QueryTrackingBehavior tracking = QueryTrackingBehavior.TrackAll)
+    private IDbContextFactory<BlogContext> CreateFactory(
+        QueryTrackingBehavior tracking = QueryTrackingBehavior.TrackAll,
+        Action? beforeSave = null)
     {
         var services = new ServiceCollection();
         services.AddDbContextFactory<BlogContext>(options => options
             .UseSqlite(_connection)
             .UseQueryTrackingBehavior(tracking)
-            .AddInterceptors(new CommandCapture(_commands)));
+            .AddInterceptors(new CommandCapture(_commands), new BeforeSave(beforeSave)));
 
         return services.BuildServiceProvider().GetRequiredService<IDbContextFactory<BlogContext>>();
     }
@@ -375,8 +420,18 @@ public sealed class EditDeleteTrackingTests : IDisposable
         public Author? Author { get; set; }
     }
 
+    /// <summary>With a concurrency token.</summary>
+    public sealed class Note
+    {
+        public Guid Id { get; set; }
+        public string Text { get; set; } = "";
+        [System.ComponentModel.DataAnnotations.ConcurrencyCheck]
+        public int Version { get; set; }
+    }
+
     public sealed class BlogContext(DbContextOptions<BlogContext> options) : DbContext(options)
     {
+        public DbSet<Note> Notes => Set<Note>();
         public DbSet<Author> Authors => Set<Author>();
         public DbSet<Post> Posts => Set<Post>();
         public DbSet<Comment> Comments => Set<Comment>();
@@ -399,6 +454,22 @@ public sealed class EditDeleteTrackingTests : IDisposable
 
     private sealed class PostRepository(IDbContextFactory<BlogContext> factory)
         : SqlServerRepository<Post, BlogContext>(factory, null!);
+
+    private sealed class NoteRepository(IDbContextFactory<BlogContext> factory)
+        : SqlServerRepository<Note, BlogContext>(factory, null!);
+
+    /// <summary>Runs an action once, before the first save of a context.</summary>
+    private sealed class BeforeSave(Action? action) : SaveChangesInterceptor
+    {
+        private Action? _action = action;
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Exchange(ref _action, null)?.Invoke();
+            return ValueTask.FromResult(result);
+        }
+    }
 
     /// <summary>Records the text of every command EF Core runs.</summary>
     private sealed class CommandCapture(List<string> commands) : DbCommandInterceptor

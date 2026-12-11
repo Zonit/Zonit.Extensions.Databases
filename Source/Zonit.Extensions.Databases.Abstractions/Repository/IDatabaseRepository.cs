@@ -160,7 +160,10 @@ public interface IDatabaseRepository<TEntity> where TEntity : class
     /// </remarks>
     /// <param name="entity">The entity to delete.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>True if the entity was deleted.</returns>
+    /// <returns>
+    /// True if the entity was deleted; false if its row does not exist. A row whose concurrency token changed since the
+    /// entity was read still throws EF Core's <c>DbUpdateConcurrencyException</c>.
+    /// </returns>
     Task<bool> DeleteAsync(TEntity entity, CancellationToken cancellationToken = default);
 
     /// <summary>

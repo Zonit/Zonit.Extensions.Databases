@@ -241,9 +241,8 @@ public abstract class DatabaseRepository<TEntity> : IDatabaseRepository<TEntity>
         // that reference it. Set.Remove attached the whole loaded graph, which threw when it held two copies of one
         // related row.
         TrackWithOwned(context, entity, EntityState.Deleted);
-        var affected = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        return affected > 0;
+        return await SaveDeleteAsync(context, KeyValuesOf(context, entity), cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -273,9 +272,28 @@ public abstract class DatabaseRepository<TEntity> : IDatabaseRepository<TEntity>
 
         // Hard delete, also of an ISoftDeletable entity and of a row that is already soft-deleted.
         context.Set<TEntity>().Remove(entity);
-        var affected = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        return affected > 0;
+        return await SaveDeleteAsync(context, [id], cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Saves a delete. <see langword="false"/> when the row is gone, also when it went between the lookup and the save:
+    /// EF Core reports a delete that affected no row as a concurrency conflict. A conflict on a row that still exists
+    /// (a concurrency token that changed) is thrown.
+    /// </summary>
+    private static async Task<bool> SaveDeleteAsync(DbContext context, object?[] keyValues, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false) > 0;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            if (await ExistsAsync(context, keyValues, cancellationToken).ConfigureAwait(false))
+                throw;
+
+            return false;
+        }
     }
 
     // === SOFT DELETE ===
@@ -452,17 +470,32 @@ public abstract class DatabaseRepository<TEntity> : IDatabaseRepository<TEntity>
     /// <see cref="SoftDeleteQueryFilter.Name"/> query filter is ignored, other filters still apply.
     /// </summary>
     /// <remarks>
-    /// <c>Find</c> cannot ignore a query filter, so this queries by key; the values are sent as parameters
-    /// (<c>EF.Parameter</c>), so every key shares one cached query plan.
+    /// <c>Find</c> cannot ignore a query filter, so this queries by key (<see cref="KeyEquals"/>).
     /// </remarks>
-    /// <exception cref="InvalidOperationException">The entity type has no primary key.</exception>
-    /// <exception cref="ArgumentException">The number or types of <paramref name="keyValues"/> do not match the
-    /// primary key.</exception>
     private static Task<TEntity?> FindIncludingSoftDeletedAsync(
         DbContext context,
         object?[] keyValues,
         CancellationToken cancellationToken,
         bool tracking = true)
+    {
+        // Tracked even when the context defaults to no tracking: most callers change the row and save it.
+        var rows = context.Set<TEntity>().IgnoreQueryFilters([SoftDeleteQueryFilter.Name]);
+        return (tracking ? rows.AsTracking() : rows.AsNoTracking())
+            .FirstOrDefaultAsync(KeyEquals(context, keyValues), cancellationToken);
+    }
+
+    /// <summary>Whether a row with these primary key values exists, whatever the query filters.</summary>
+    private static Task<bool> ExistsAsync(DbContext context, object?[] keyValues, CancellationToken cancellationToken)
+        => context.Set<TEntity>().IgnoreQueryFilters().AnyAsync(KeyEquals(context, keyValues), cancellationToken);
+
+    /// <summary>
+    /// <c>e =&gt; e.Key1 == @p1 &amp;&amp; ...</c>: the values are sent as parameters (<c>EF.Parameter</c>), so every key
+    /// shares one cached query plan.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The entity type has no primary key.</exception>
+    /// <exception cref="ArgumentException">The number or types of <paramref name="keyValues"/> do not match the
+    /// primary key.</exception>
+    private static Expression<Func<TEntity, bool>> KeyEquals(DbContext context, object?[] keyValues)
     {
         var key = context.Model.FindEntityType(typeof(TEntity))?.FindPrimaryKey()
             ?? throw new InvalidOperationException($"Cannot determine primary key for entity {typeof(TEntity).Name}");
@@ -499,10 +532,7 @@ public abstract class DatabaseRepository<TEntity> : IDatabaseRepository<TEntity>
             body = body is null ? equal : Expression.AndAlso(body, equal);
         }
 
-        // Tracked even when the context defaults to no tracking: most callers change the row and save it.
-        var rows = context.Set<TEntity>().IgnoreQueryFilters([SoftDeleteQueryFilter.Name]);
-        return (tracking ? rows.AsTracking() : rows.AsNoTracking())
-            .FirstOrDefaultAsync(Expression.Lambda<Func<TEntity, bool>>(body!, entity), cancellationToken);
+        return Expression.Lambda<Func<TEntity, bool>>(body!, entity);
     }
 
     // === QUERY METHODS (fluent API) ===
