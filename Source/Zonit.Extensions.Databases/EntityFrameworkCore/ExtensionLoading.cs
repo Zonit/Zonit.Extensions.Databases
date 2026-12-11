@@ -9,6 +9,16 @@ using System.Reflection;
 namespace Zonit.Extensions.Databases.EntityFrameworkCore;
 
 /// <summary>
+/// The key of the keyed <see cref="IDatabaseExtension"/> for an extension type, which <c>AddDatabaseExtension</c>
+/// registers and the query builder resolves: <c>"Extension:" + FullName</c>. Applications that register the keyed
+/// service themselves use this format.
+/// </summary>
+internal static class DatabaseExtensionKey
+{
+    public static string Of(Type extensionType) => $"Extension:{extensionType.FullName}";
+}
+
+/// <summary>
 /// What an <c>.Extension(x =&gt; x.Property)</c> loads: the property, the <c>Guid</c> <c>{Property}Id</c> that holds the
 /// id, and how to find the provider. Built once per declaring type and property.
 /// </summary>
@@ -27,11 +37,12 @@ internal sealed class ExtensionTarget
         _declaringType = declaringType;
         Property = property;
         ForeignKey = foreignKey;
-        _key = $"Extension:{property.PropertyType.FullName}";
+        _key = DatabaseExtensionKey.Of(property.PropertyType);
         _providerType = typeof(IDatabaseExtension<>).MakeGenericType(property.PropertyType);
     }
 
     public PropertyInfo Property { get; }
+
 
     public PropertyInfo ForeignKey { get; }
 
@@ -82,7 +93,6 @@ internal sealed class ExtensionTarget
     public IDatabaseExtension ResolveProvider(IServiceProvider services)
         => services.GetKeyedService<IDatabaseExtension>(_key)
            ?? services.GetService(_providerType) as IDatabaseExtension
-           ?? services.GetServices<IDatabaseExtension>().FirstOrDefault(_providerType.IsInstanceOfType)
            ?? throw new InvalidOperationException(
                $"No IDatabaseExtension<{Property.PropertyType.Name}> is registered for .Extension(x => x.{Property.Name}) "
                + $"on {_declaringType.Name}. Register one with "

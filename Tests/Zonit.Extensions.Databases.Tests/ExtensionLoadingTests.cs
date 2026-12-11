@@ -67,6 +67,28 @@ public class ExtensionLoadingTests
     }
 
     [Fact]
+    public async Task AddDatabaseExtension_Twice_TheLastRegistrationWinsEverywhere()
+    {
+        var services = new ServiceCollection();
+        services.AddDatabaseExtension<Person, SinglePersonExtension>();
+        services.AddDatabaseExtension<Person, ShoutingPersonExtension>();
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var generic = scope.ServiceProvider.GetRequiredService<IDatabaseExtension<Person>>();
+        Assert.IsType<ShoutingPersonExtension>(generic);
+        Assert.Same(generic, scope.ServiceProvider.GetRequiredKeyedService<IDatabaseExtension>("Extension:" + typeof(Person).FullName));
+
+        var tickets = Repository(services =>
+        {
+            services.AddDatabaseExtension<Person, SinglePersonExtension>();
+            services.AddDatabaseExtension<Person, ShoutingPersonExtension>();
+        });
+        var ticket = await tickets.Extension(t => t.Assignee).Where(t => t.Title == "a1").GetFirstAsync();
+        Assert.Equal("ANN", ticket!.Assignee?.Name);
+    }
+
+    [Fact]
     public async Task Extension_KeepsAValueThatIsAlreadySet()
     {
         var provider = new BatchedPersonExtension();
@@ -188,6 +210,13 @@ public class ExtensionLoadingTests
             Calls.Add(id);
             return Task.FromResult(Find(id));
         }
+    }
+
+    /// <summary>Upper-cases the names.</summary>
+    public sealed class ShoutingPersonExtension : IDatabaseExtension<Person>
+    {
+        public Task<Person?> InitializeAsync(Guid id, CancellationToken cancellationToken = default)
+            => Task.FromResult(Find(id) is { } person ? new Person { Id = person.Id, Name = person.Name.ToUpperInvariant() } : null);
     }
 
     /// <summary>Loads a page in one call.</summary>

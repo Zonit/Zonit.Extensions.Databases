@@ -142,24 +142,22 @@ public static class DatabaseServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <returns>The service collection for chaining.</returns>
     /// <remarks>
-    /// Registered scoped, as a keyed service the query builder resolves without reflection, and as
-    /// <see cref="IDatabaseExtension{TExtension}"/> and <see cref="IDatabaseExtension"/>.
+    /// Registered scoped as <see cref="IDatabaseExtension{TExtension}"/>, and as a keyed <see cref="IDatabaseExtension"/>
+    /// that resolves the same instance, for the query builder. Called again for the same <typeparamref name="TExtension"/>,
+    /// the last registration wins for both.
     /// </remarks>
     [RequiresDynamicCode("DI registration requires dynamic code for generic types.")]
     public static IServiceCollection AddDatabaseExtension<TExtension, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(this IServiceCollection services)
         where TExtension : class
         where TImplementation : class, IDatabaseExtension<TExtension>
     {
-        var extensionKey = $"Extension:{typeof(TExtension).FullName}";
+        // The last registration wins: resolving a service returns its last descriptor.
+        services.AddScoped<IDatabaseExtension<TExtension>, TImplementation>();
 
-        // Keyed, for resolution without reflection.
-        services.AddKeyedScoped<IDatabaseExtension, TImplementation>(extensionKey);
-
-        // The generic interface, for applications that resolve it directly.
-        services.TryAddScoped<IDatabaseExtension<TExtension>, TImplementation>();
-
-        // The non-generic interface, for enumeration.
-        services.AddScoped<IDatabaseExtension>(sp => sp.GetRequiredService<IDatabaseExtension<TExtension>>());
+        // Keyed, for the query builder: resolves without reflection, and forwards, so it is the same provider.
+        services.AddKeyedScoped<IDatabaseExtension>(
+            DatabaseExtensionKey.Of(typeof(TExtension)),
+            static (serviceProvider, _) => serviceProvider.GetRequiredService<IDatabaseExtension<TExtension>>());
 
         return services;
     }
