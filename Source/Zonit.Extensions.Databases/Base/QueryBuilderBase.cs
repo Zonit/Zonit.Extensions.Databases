@@ -307,6 +307,22 @@ internal abstract class QueryBuilderBase<TEntity> :
     public abstract Task<int> UpdateRangeAsync(Action<TEntity> updateAction, CancellationToken cancellationToken = default);
     public abstract Task<int> DeleteRangeAsync(CancellationToken cancellationToken = default);
 
+    // === IOrderedQuery pages (abstract - provider-specific) ===
+
+    public abstract Task<Page<TEntity>> ToPageAsync(int pageNumber, int pageSize, CancellationToken cancellationToken = default);
+    public abstract Task<Page<TDto>> ToPageAsync<TDto>(int pageNumber, int pageSize, CancellationToken cancellationToken = default);
+    public abstract Task<Page<TResult>> ToPageAsync<TResult>(
+        Expression<Func<TEntity, TResult>> selector,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+    public abstract Task<Page<TEntity>> ToLastPageAsync(int pageSize, CancellationToken cancellationToken = default);
+    public abstract Task<Page<TDto>> ToLastPageAsync<TDto>(int pageSize, CancellationToken cancellationToken = default);
+    public abstract Task<Page<TResult>> ToLastPageAsync<TResult>(
+        Expression<Func<TEntity, TResult>> selector,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
     // === ISoftDeleteRangeProvider ===
 
     /// <summary>

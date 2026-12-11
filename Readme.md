@@ -46,6 +46,7 @@ The package major tracks .NET and EF Core:
 
 - **Simplified Repository** - Single dependency constructor with `RepositoryContext<TContext>`
 - **Fluent Query API** - `Where`, `Include`, `ThenInclude`, `OrderBy`, `Skip`, `Take` and more
+- **Pages** - `ToPageAsync(number, size)` / `ToLastPageAsync(size)` return the rows and the counts (`Page<T>`)
 - **Direct API on Repository** - No `AsQuery()` needed, just `repo.Where(...).ToListAsync()`
 - **Table Naming Convention** - `SetPrefix("Schema", "Prefix")` for automatic table configuration
 - **Extension Properties Convention** - Automatic in `DatabaseContextBase` (no manual call needed)
@@ -191,14 +192,45 @@ var blogs = await repo
     .ToListAsync();
 ```
 
-### Pagination
+### Pages
+
+`ToPageAsync` reads one page of an ordered query together with the total count; `ToLastPageAsync` reads the last
+page without counting first:
 
 ```csharp
-var page = await repo
-    .OrderBy(x => x.Created)
-    .Skip(20)
-    .Take(10)
-    .ToListAsync();
+Page<Blog> page = await repo.Where(x => x.IsPublished).OrderBy(x => x.Created).ToPageAsync(pageNumber: 3, pageSize: 20);
+
+page.Items        // the rows of page 3, never null
+page.TotalCount   // rows in all pages
+page.PageCount    // pages; 0 when there are no rows
+page.HasPrevious  // page.Number > 1
+page.HasNext      // page.Number < page.PageCount
+
+var newest = await repo.OrderBy(x => x.Created).ToLastPageAsync(pageSize: 20);      // the newest rows
+var titles = await repo.OrderBy(x => x.Created).ToPageAsync(x => x.Title, 1, 20);   // projected in SQL
+var dtos = await repo.OrderBy(x => x.Created).ToPageAsync<BlogDto>(1, 20);          // mapped, as ToListAsync<TDto>
+```
+
+- **Only on an ordered query**: `ToPageAsync` exists after `OrderBy`/`OrderByDescending`, so a page without an order
+  does not compile. The primary key is added as the last ordering, so rows with equal keys keep one order and no row
+  appears on two pages.
+- **Numbered from the start of the order**: page 1 holds the first rows, only the last page can be shorter. Ordered
+  oldest first, page 1 holds the oldest rows and the last page the newest, so new rows only change the last page and
+  add pages; existing page numbers keep their rows.
+- **Two statements**: a `COUNT` and the page. A page past the end has no rows and the right counts, without the second
+  statement. A page nearer the end than the start is read in the reverse order from the end, which skips fewer rows,
+  so the last pages of a large table cost as little as the first.
+- **Not one snapshot**: a row added or deleted between the two statements can move a row across a page boundary. When
+  that matters, read the page in a repository method inside a transaction with snapshot isolation.
+- `Where`, `Include`, `WithDeleted`/`OnlyDeleted`, the soft-delete filter and full-text conditions apply to both the
+  count and the rows. A page number or size below 1 throws `ArgumentOutOfRangeException`.
+- For infinite scroll over a very large table (keyset paging, `WHERE (Created, Id) > (@last, @lastId)`), write a
+  repository method: it needs the last row of the previous page rather than a page number.
+
+`Skip` and `Take` remain for other uses:
+
+```csharp
+var rows = await repo.OrderBy(x => x.Created).Skip(20).Take(10).ToListAsync();
 ```
 
 `Take(0)` is valid and returns the same as a query that matches no rows (`ToListAsync` returns an empty list,
@@ -326,6 +358,19 @@ modelBuilder.Entity<Article>()
 For ranking (`ts_rank`), several columns with weights, or a stored `tsvector` column, write a repository method with
 Npgsql's [full-text functions](https://www.npgsql.org/efcore/mapping/full-text-search.html). A context whose options
 you build yourself sets its configuration with `options.UseZonitFullTextConfiguration("english")`.
+
+#### Search by meaning
+
+Full-text search matches words. To find rows by meaning ("cheap flights" finding "low-cost airfare"), store an
+embedding of each row and order by vector distance. The library has no API for it: it depends on the model, the
+column type and the index, so it belongs in a repository method.
+
+- Compute the embedding with Zonit.Extensions.Ai (`IAiProvider.GenerateAsync(embeddingModel, text)` returns a
+  `float[]`), when the row is written and for the search text.
+- Store and query it with the provider's vector support: on SQL Server 2025 or Azure SQL, a `vector(n)` column
+  (`SqlVector<float>`) ordered by `EF.Functions.VectorDistance("cosine", x.Embedding, query)`; on PostgreSQL, the
+  `pgvector` extension through the `Pgvector.EntityFrameworkCore` package and its `CosineDistance`.
+- Combine it with `Where` and the paging above in the same method, or blend it with full-text results.
 
 
 ## :gear: CRUD Operations
@@ -1056,6 +1101,8 @@ EF Core 11 changes that concern your own code rather than this library (see the
 - **`UpdateRangeAsync` returns `int`**, 0 when no row changed (was `int?`, `null`).
 - **Full-text terms are parameters.** `WhereFullText`/`WhereFreeText` used to put the term into the SQL as a literal, so
   every term compiled a new query and a new plan.
+- **Pages**: `ToPageAsync` and `ToLastPageAsync` on `IOrderedQuery<TEntity>` return a `Page<T>` (see [Pages](#pages)).
+  A custom implementation of `IOrderedQuery<TEntity>` must add them.
 
 ### Coming from 1.1.4 or earlier
 

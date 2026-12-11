@@ -234,6 +234,24 @@ public sealed class PostgreSqlProviderTests
     }
 
     [Fact]
+    public async Task Pages_NearTheStartSkipFromTheStart_NearTheEndFromTheEnd()
+    {
+        var (repository, sql) = Repository();
+        sql.Count = 25;
+
+        await repository.OrderBy(a => a.Body).ToPageAsync(1, 10);
+        Assert.Contains("ORDER BY a.\"Body\", a.\"Id\"\nLIMIT @", sql.Last.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+
+        await repository.OrderBy(a => a.Body).ToPageAsync(2, 10);
+        Assert.Contains("ORDER BY a.\"Body\" DESC, a.\"Id\" DESC", sql.Last, StringComparison.Ordinal);
+        Assert.Contains("OFFSET @", sql.Last, StringComparison.Ordinal);
+
+        await repository.OrderBy(a => a.Body).ToLastPageAsync(10);
+        Assert.Contains("ORDER BY a.\"Body\" DESC, a.\"Id\" DESC", sql.Last, StringComparison.Ordinal);
+        Assert.DoesNotContain("OFFSET", sql.Last, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void WhereFullTextWithAConfiguration_OnAQueryThatIsNotOurs_Throws()
     {
         var query = new Moq.Mock<IFilterableQuery<Article>>().Object;

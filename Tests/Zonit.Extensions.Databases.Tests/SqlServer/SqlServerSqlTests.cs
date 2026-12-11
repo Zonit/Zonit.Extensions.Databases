@@ -8,9 +8,9 @@ using Zonit.Extensions.Databases.Tests.Infrastructure;
 namespace Zonit.Extensions.Databases.Tests.SqlServer;
 
 /// <summary>
-/// The SQL Server full-text SQL, without a server (LocalDB has no full-text search).
+/// The SQL the SQL Server provider sends, without a server: full-text search (LocalDB has none) and pages.
 /// </summary>
-public sealed class SqlServerFullTextTests
+public sealed class SqlServerSqlTests
 {
     [Fact]
     public async Task WhereFullText_IsContains_WhereFreeText_IsFreeText_WithTheTermAsAParameter()
@@ -45,6 +45,26 @@ public sealed class SqlServerFullTextTests
             () => repository.AsQuery().WhereFullText(d => d.Body, "cats", "english").ToListAsync());
 
         Assert.Contains("SQL Server", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Pages_NearTheStartSkipFromTheStart_NearTheEndFromTheEnd()
+    {
+        var (repository, sql) = Repository();
+        sql.Count = 25;
+
+        await repository.OrderBy(d => d.Body).ToPageAsync(1, 10);
+        Assert.StartsWith("SELECT COUNT(*)", sql.Commands[^2], StringComparison.Ordinal);
+        Assert.Contains("SELECT TOP(@", sql.Last, StringComparison.Ordinal);
+        Assert.Contains("ORDER BY [d].[Body], [d].[Id]", sql.Last, StringComparison.Ordinal);
+
+        await repository.OrderBy(d => d.Body).ToPageAsync(2, 10);
+        Assert.Contains("ORDER BY [d].[Body] DESC, [d].[Id] DESC", sql.Last, StringComparison.Ordinal);
+        Assert.Contains("OFFSET @", sql.Last, StringComparison.Ordinal);
+
+        await repository.OrderBy(d => d.Body).ToLastPageAsync(10);
+        Assert.Contains("SELECT TOP(@", sql.Last, StringComparison.Ordinal);
+        Assert.Contains("ORDER BY [d].[Body] DESC, [d].[Id] DESC", sql.Last, StringComparison.Ordinal);
     }
 
     private static (IDatabaseRepository<Document> Repository, OfflineSql Sql) Repository()

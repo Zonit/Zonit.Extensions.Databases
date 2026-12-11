@@ -183,6 +183,61 @@ public sealed class ProviderIntegrationTests
         Assert.Equal(2, await posts.CountAsync());
     }
 
+    // === Pages (#21) ===
+
+    [Theory, SqlServerData, PostgreSqlData]
+    public async Task Pages_WithEqualKeys_HoldEveryRowOnce_ForwardAndFromTheEnd(string providerName)
+    {
+        var provider = IntegrationProvider.Get(providerName);
+        using var database = provider.CreateDatabase();
+        await using var services = Services<BlogContext>(provider, database);
+        var factory = await SeedAsync(services);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Set<Counter>().AddRange(Enumerable.Range(1, 23).Select(i => new Counter { Name = $"n{i:00}", Hits = i % 3 }));
+            await db.SaveChangesAsync();
+        }
+
+        var counters = provider.Repository<Counter, BlogContext>(factory, services);
+        var expected = (await counters.OrderByDescending(c => c.Hits).ThenBy(c => c.Id).ToListAsync()).Select(c => c.Id).ToList();
+
+        var pages = new List<Page<Counter>>();
+        for (var number = 1; number <= 6; number++)
+            pages.Add(await counters.OrderByDescending(c => c.Hits).ToPageAsync(number, 5));
+        var last = await counters.OrderByDescending(c => c.Hits).ToLastPageAsync(5);
+        var past = await counters.OrderByDescending(c => c.Hits).ToPageAsync(7, 5);
+
+        Assert.Equal(28, expected.Count);
+        Assert.Equal(expected, pages.SelectMany(p => p.Items).Select(c => c.Id));
+        Assert.Equal([5, 5, 5, 5, 5, 3], pages.Select(p => p.Items.Count));
+        Assert.Equal(expected[25..], last.Items.Select(c => c.Id));
+        Assert.Equal((6, 28, 6), (last.Number, last.TotalCount, last.PageCount));
+        Assert.Empty(past.Items);
+        Assert.Equal((28, 6), (past.TotalCount, past.PageCount));
+    }
+
+    [Theory, SqlServerData, PostgreSqlData]
+    public async Task Pages_WithIncludeAndSoftDelete_CountAndLoadTheVisibleRows(string providerName)
+    {
+        var provider = IntegrationProvider.Get(providerName);
+        using var database = provider.CreateDatabase();
+        await using var services = Services<BlogContext>(provider, database);
+        var factory = await SeedAsync(services);
+        var posts = provider.Repository<Post, BlogContext>(factory, services);
+
+        var second = await posts.Include(p => p.Comments).OrderBy(p => p.Title).ToPageAsync(2, 1);
+        Assert.Equal("second", Assert.Single(second.Items).Title);
+        Assert.Equal(["x", "y", "z"], second.Items[0].Comments.Select(c => c.Text).Order());
+        Assert.Equal(2, second.TotalCount);
+
+        var first = (await posts.Where(p => p.Title == "first").GetFirstAsync())!;
+        Assert.True(await posts.SoftDeleteAsync(first.Id));
+
+        var titles = await posts.OrderBy(p => p.Title).ToLastPageAsync(p => p.Title, 10);
+        Assert.Equal(["second"], titles.Items);
+        Assert.Equal((1, 1), (titles.Number, titles.TotalCount));
+    }
+
     // === Edits (#4) ===
 
     [Theory, SqlServerData, PostgreSqlData]

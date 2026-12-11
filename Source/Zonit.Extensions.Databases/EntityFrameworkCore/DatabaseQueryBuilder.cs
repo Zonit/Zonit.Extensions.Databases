@@ -87,10 +87,21 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <param name="projection">A projection <paramref name="execute"/> applies on top of the built query, so the
     /// splitting decision can take the collections it loads into account.</param>
-    private async Task<TResult> ExecuteAsync<TResult>(
+    private Task<TResult> ExecuteAsync<TResult>(
         Func<IQueryable<TEntity>, CancellationToken, Task<TResult>> execute,
         CancellationToken cancellationToken,
         LambdaExpression? projection = null)
+        => ExecuteOnContextAsync(
+            (context, ct) => execute(BuildQuery(context, projection), ct),
+            cancellationToken);
+
+    /// <summary>
+    /// Creates a context, runs <paramref name="execute"/> on it and disposes it; runs once more on a new context when a
+    /// split query fails with <see cref="DbQueryConcurrencyException"/>. Only for reads.
+    /// </summary>
+    private async Task<TResult> ExecuteOnContextAsync<TResult>(
+        Func<DbContext, CancellationToken, Task<TResult>> execute,
+        CancellationToken cancellationToken)
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -98,7 +109,7 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
             try
             {
-                return await execute(BuildQuery(context, projection), cancellationToken).ConfigureAwait(false);
+                return await execute(context, cancellationToken).ConfigureAwait(false);
             }
             catch (DbQueryConcurrencyException) when (attempt < MaxReadAttempts)
             {
@@ -722,6 +733,163 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
             static (query, ct) => query.CountAsync(ct),
             cancellationToken).ConfigureAwait(false);
     }
+
+    // === Pages ===
+
+    public override async Task<Page<TEntity>> ToPageAsync(int pageNumber, int pageSize, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageNumber, 1);
+        return await ReadEntityPageAsync(pageNumber, pageSize, cancellationToken).ConfigureAwait(false);
+    }
+
+    public override async Task<Page<TDto>> ToPageAsync<TDto>(int pageNumber, int pageSize, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageNumber, 1);
+        return MapPage<TDto>(await ReadEntityPageAsync(pageNumber, pageSize, cancellationToken).ConfigureAwait(false));
+    }
+
+    public override Task<Page<TResult>> ToPageAsync<TResult>(
+        Expression<Func<TEntity, TResult>> selector,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(selector);
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageNumber, 1);
+        return ReadPageAsync(pageNumber, pageSize, (query, ct) => query.Select(selector).ToListAsync(ct), selector, cancellationToken);
+    }
+
+    public override Task<Page<TEntity>> ToLastPageAsync(int pageSize, CancellationToken cancellationToken = default)
+        => ReadEntityPageAsync(pageNumber: null, pageSize, cancellationToken);
+
+    public override async Task<Page<TDto>> ToLastPageAsync<TDto>(int pageSize, CancellationToken cancellationToken = default)
+        => MapPage<TDto>(await ReadEntityPageAsync(pageNumber: null, pageSize, cancellationToken).ConfigureAwait(false));
+
+    public override Task<Page<TResult>> ToLastPageAsync<TResult>(
+        Expression<Func<TEntity, TResult>> selector,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(selector);
+        return ReadPageAsync(null, pageSize, (query, ct) => query.Select(selector).ToListAsync(ct), selector, cancellationToken);
+    }
+
+    private async Task<Page<TEntity>> ReadEntityPageAsync(int? pageNumber, int pageSize, CancellationToken cancellationToken)
+    {
+        var page = await ReadPageAsync(pageNumber, pageSize, static (query, ct) => query.ToListAsync(ct), null, cancellationToken)
+            .ConfigureAwait(false);
+
+        // Extensions load external data and do not need the (already disposed) context.
+        if (State.Extensions.Count > 0)
+        {
+            await ApplyExtensionsAsync(page.Items, cancellationToken).ConfigureAwait(false);
+        }
+
+        return page;
+    }
+
+    // A custom IMappingService may still return null for an empty input, as its 1.1.x contract allowed.
+    private Page<TDto> MapPage<TDto>(Page<TEntity> page)
+        => new(MappingService.MapList<TDto>(page.Items) ?? [], page.Number, page.Size, page.TotalCount);
+
+    /// <summary>
+    /// Reads page <paramref name="pageNumber"/>, or the last page when it is <see langword="null"/>: a <c>COUNT</c> of
+    /// the rows the query selects, then the page's rows on the same context, ordered by the query's orderings and
+    /// then the primary key. A page nearer the end than the start is read with every ordering reversed, skipping the
+    /// rows after it, and reversed back in memory: the database skips fewer rows.
+    /// </summary>
+    private Task<Page<TResult>> ReadPageAsync<TResult>(
+        int? pageNumber,
+        int pageSize,
+        Func<IQueryable<TEntity>, CancellationToken, Task<List<TResult>>> fetch,
+        LambdaExpression? projection,
+        CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+
+        if (State.Skip.HasValue || State.Take.HasValue)
+        {
+            // Not reachable through the interfaces: Skip and Take do not return an IOrderedQuery.
+            throw new InvalidOperationException("A query with Skip or Take cannot be read as pages.");
+        }
+
+        return ExecuteOnContextAsync(async (context, ct) =>
+        {
+            var totalCount = await ApplyFilters(ApplySoftDelete(context.Set<TEntity>()), context)
+                .CountAsync(ct)
+                .ConfigureAwait(false);
+
+            var pageCount = (int)((totalCount + (long)pageSize - 1) / pageSize);
+            var number = pageNumber ?? Math.Max(pageCount, 1);
+
+            if (number > pageCount)
+                return new Page<TResult>([], number, pageSize, totalCount);
+
+            // number <= pageCount, so the page starts inside the rows.
+            var offset = (int)((long)(number - 1) * pageSize);
+            var count = Math.Min(pageSize, totalCount - offset);
+            var offsetFromEnd = totalCount - offset - count;
+            var reverse = offsetFromEnd < offset;
+
+            var orderings = WithKeyTieBreaker(State.Orderings, context);
+            var skip = reverse ? offsetFromEnd : offset;
+            var pageQuery = (DatabaseQueryBuilder<TEntity>)CreateWithState(State with
+            {
+                Orderings = reverse ? Reversed(orderings) : orderings,
+                Skip = skip == 0 ? null : skip,
+                Take = count,
+            });
+
+            var items = await fetch(pageQuery.BuildQuery(context, projection), ct).ConfigureAwait(false);
+            if (reverse)
+                items.Reverse();
+
+            return new Page<TResult>(items, number, pageSize, totalCount);
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// The orderings followed by the primary key properties the orderings do not already sort by, so rows with equal
+    /// ordering keys always come in one order and a row cannot appear on two pages. A keyless entity gets none.
+    /// </summary>
+    private static List<OrderingInfo> WithKeyTieBreaker(IReadOnlyList<OrderingInfo> orderings, DbContext context)
+    {
+        var result = new List<OrderingInfo>(orderings);
+        var key = context.Model.FindEntityType(typeof(TEntity))?.FindPrimaryKey();
+        if (key is null)
+            return result;
+
+        foreach (var property in key.Properties)
+        {
+            if (orderings.Any(ordering => SortsBy(ordering.Expression, property.Name)))
+                continue;
+
+            var parameter = Expression.Parameter(typeof(TEntity), "e");
+            Expression body = property.PropertyInfo is { } propertyInfo
+                ? Expression.Property(parameter, propertyInfo)
+                : Expression.Call(typeof(EF), nameof(EF.Property), [property.ClrType], parameter, Expression.Constant(property.Name));
+
+            result.Add(new OrderingInfo { Expression = Expression.Lambda(body, parameter), IsSecondary = true });
+        }
+
+        return result;
+    }
+
+    private static bool SortsBy(LambdaExpression ordering, string propertyName)
+    {
+        var body = ordering.Body is UnaryExpression { NodeType: ExpressionType.Convert } convert ? convert.Operand : ordering.Body;
+        return body is MemberExpression member && member.Expression == ordering.Parameters[0] && member.Member.Name == propertyName;
+    }
+
+    private static List<OrderingInfo> Reversed(List<OrderingInfo> orderings)
+        => orderings
+            .Select(ordering => new OrderingInfo
+            {
+                Expression = ordering.Expression,
+                IsDescending = !ordering.IsDescending,
+                IsSecondary = ordering.IsSecondary,
+            })
+            .ToList();
 
     public override async Task<int> UpdateRangeAsync(Action<TEntity> updateAction, CancellationToken cancellationToken = default)
     {
