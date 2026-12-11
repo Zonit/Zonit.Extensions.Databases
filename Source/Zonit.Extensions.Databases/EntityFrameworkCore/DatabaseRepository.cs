@@ -161,30 +161,14 @@ public abstract class DatabaseRepository<TEntity> : IDatabaseRepository<TEntity>
     }
 
     /// <inheritdoc />
-    public async Task<TEntity?> UpdateAsync(int id, Action<TEntity> updateAction, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(updateAction);
-
-        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-
-        var entity = await context.Set<TEntity>().FindAsync([id], cancellationToken).ConfigureAwait(false);
-
-        if (entity is null)
-            return null;
-
-        // Find does not track when the context defaults to no tracking.
-        if (context.Entry(entity).State == EntityState.Detached)
-            TrackWithOwned(context, entity, EntityState.Unchanged);
-
-        // Change tracking writes only the columns the action changed.
-        updateAction(entity);
-        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        return entity;
-    }
+    public Task<TEntity?> UpdateAsync(int id, Action<TEntity> updateAction, CancellationToken cancellationToken = default)
+        => UpdateByKeyAsync(id, updateAction, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<TEntity?> UpdateAsync(Guid id, Action<TEntity> updateAction, CancellationToken cancellationToken = default)
+    public Task<TEntity?> UpdateAsync(Guid id, Action<TEntity> updateAction, CancellationToken cancellationToken = default)
+        => UpdateByKeyAsync(id, updateAction, cancellationToken);
+
+    private async Task<TEntity?> UpdateByKeyAsync(object id, Action<TEntity> updateAction, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(updateAction);
 
@@ -312,7 +296,7 @@ public abstract class DatabaseRepository<TEntity> : IDatabaseRepository<TEntity>
     async Task<bool> ISoftDeleteProvider<TEntity>.SoftDeleteAsync(TEntity entity, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        EnsureSoftDeletable();
+        EnsureSoftDeletable("SoftDeleteAsync");
 
         // Stored rows are an archive: a second soft delete must not move the first DeletedAt.
         if (((ISoftDeletable)entity).DeletedAt.HasValue)
@@ -356,7 +340,7 @@ public abstract class DatabaseRepository<TEntity> : IDatabaseRepository<TEntity>
     private async Task<bool> SoftDeleteByKeyAsync(object id, CancellationToken cancellationToken)
     {
         // Before the lookup: a soft delete of a type without DeletedAt is a mistake whether or not the row exists.
-        EnsureSoftDeletable();
+        EnsureSoftDeletable("SoftDeleteAsync");
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
@@ -376,15 +360,16 @@ public abstract class DatabaseRepository<TEntity> : IDatabaseRepository<TEntity>
     }
 
     /// <summary>
-    /// Throws <see cref="InvalidOperationException"/> when <typeparamref name="TEntity"/> cannot be soft-deleted.
+    /// Throws <see cref="InvalidOperationException"/> when <typeparamref name="TEntity"/> has no <c>DeletedAt</c>
+    /// for <paramref name="method"/> to set or clear.
     /// </summary>
-    private static void EnsureSoftDeletable()
+    private static void EnsureSoftDeletable(string method)
     {
         if (!typeof(ISoftDeletable).IsAssignableFrom(typeof(TEntity)))
         {
             throw new InvalidOperationException(
-                $"SoftDeleteAsync requires {typeof(TEntity).Name} to implement {nameof(ISoftDeletable)}: it has no "
-                + "DeletedAt to set. Delete it with DeleteAsync, or implement ISoftDeletable.");
+                $"{method} requires {typeof(TEntity).Name} to implement {nameof(ISoftDeletable)}: it has no "
+                + "DeletedAt. Delete it with DeleteAsync, or implement ISoftDeletable.");
         }
     }
 
@@ -406,11 +391,7 @@ public abstract class DatabaseRepository<TEntity> : IDatabaseRepository<TEntity>
 
     private async Task<bool> RestoreByKeyAsync(object id, CancellationToken cancellationToken)
     {
-        if (!typeof(ISoftDeletable).IsAssignableFrom(typeof(TEntity)))
-        {
-            throw new InvalidOperationException(
-                $"Entity {typeof(TEntity).Name} does not implement ISoftDeletable.");
-        }
+        EnsureSoftDeletable("RestoreAsync");
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 

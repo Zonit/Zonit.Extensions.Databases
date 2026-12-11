@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
-using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -264,7 +263,7 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
     private static bool IncludesCollection(IncludeInfo include)
     {
-        if (include.IsCollection || CollectionAccessFinder.IsCollectionType(include.Expression.ReturnType))
+        if (include.IsCollection || CollectionTypes.IsCollection(include.Expression.ReturnType))
             return true;
 
         foreach (var thenInclude in include.ThenIncludes)
@@ -283,13 +282,6 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     {
         private bool _found;
 
-        /// <summary>
-        /// A type a navigation or projection can load several rows into. <see cref="string"/> and <c>byte[]</c> are
-        /// enumerable but are column values.
-        /// </summary>
-        public static bool IsCollectionType(Type type)
-            => type != typeof(string) && type != typeof(byte[]) && typeof(IEnumerable).IsAssignableFrom(type);
-
         public static bool Contains(LambdaExpression? expression)
         {
             if (expression is null)
@@ -305,7 +297,7 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
             if (_found || node is null)
                 return node;
 
-            if (node is MemberExpression or MethodCallExpression && IsCollectionType(node.Type))
+            if (node is MemberExpression or MethodCallExpression && CollectionTypes.IsCollection(node.Type))
             {
                 _found = true;
                 return node;

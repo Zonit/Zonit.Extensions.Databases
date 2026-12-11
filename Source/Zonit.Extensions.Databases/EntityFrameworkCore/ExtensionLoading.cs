@@ -146,7 +146,7 @@ internal sealed class NavigationPath
         foreach (var step in Steps)
         {
             var next = new List<object>();
-            var isCollection = IsCollection(step.PropertyType);
+            var isCollection = CollectionTypes.IsCollection(step.PropertyType);
 
             foreach (var item in current)
             {
@@ -264,12 +264,9 @@ internal sealed class NavigationPath
         }
     }
 
-    private static bool IsCollection(Type type)
-        => type != typeof(string) && typeof(IEnumerable).IsAssignableFrom(type);
-
     private static Type ElementType(Type type)
     {
-        if (!IsCollection(type))
+        if (!CollectionTypes.IsCollection(type))
             return type;
 
         if (type.IsArray)
