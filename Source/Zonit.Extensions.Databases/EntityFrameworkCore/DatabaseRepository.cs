@@ -76,7 +76,7 @@ public abstract class DatabaseRepository<TEntity> : IDatabaseRepository<TEntity>
     public IFilterableQuery<TEntity> AsQuery()
     {
         var state = QueryState<TEntity>.Empty;
-        return new DatabaseQueryBuilder<TEntity>(state, _serviceProvider, _contextFactory, _provider);
+        return new DatabaseQueryBuilder<TEntity>(state, _serviceProvider, _contextFactory, _provider, _mappingService);
     }
 
     // === CREATE ===

@@ -101,7 +101,8 @@ public class NestedThenIncludeTests
             QueryState<Comment>.Empty.WithInclude(root),
             new ServiceCollection().BuildServiceProvider(),
             new DbContextFactoryAdapter<BlogDbContext>(BlogDatabase.CreateSeeded()),
-            SqlServerProvider.Instance);
+            SqlServerProvider.Instance,
+            PassThroughMappingService.Instance);
 
         var comment = await query.GetFirstAsync();
 

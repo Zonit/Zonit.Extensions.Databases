@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using System.Linq.Expressions;
 
 namespace Zonit.Extensions.Databases;
@@ -31,18 +30,19 @@ internal abstract class QueryBuilderBase<TEntity> :
     protected IServiceProvider ServiceProvider { get; }
 
     /// <summary>
-    /// Mapping service for entity to DTO mapping.
+    /// Mapping service for entity to DTO mapping: the repository's, resolved once when the repository was created and
+    /// passed from step to step, not resolved again by every fluent call.
     /// </summary>
     protected IMappingService MappingService { get; }
 
     /// <summary>
     /// Creates a new query builder with initial state.
     /// </summary>
-    protected QueryBuilderBase(QueryState<TEntity> state, IServiceProvider serviceProvider)
+    protected QueryBuilderBase(QueryState<TEntity> state, IServiceProvider serviceProvider, IMappingService mappingService)
     {
         State = state;
         ServiceProvider = serviceProvider;
-        MappingService = serviceProvider.GetService<IMappingService>() ?? PassThroughMappingService.Instance;
+        MappingService = mappingService;
     }
 
     /// <summary>

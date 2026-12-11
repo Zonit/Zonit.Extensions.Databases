@@ -51,8 +51,9 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         QueryState<TEntity> state,
         IServiceProvider serviceProvider,
         IDbContextFactory<DbContext> contextFactory,
-        DatabaseProvider provider)
-        : base(state, serviceProvider)
+        DatabaseProvider provider,
+        IMappingService mappingService)
+        : base(state, serviceProvider, mappingService)
     {
         _contextFactory = contextFactory;
         _provider = provider;
@@ -67,7 +68,7 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     /// <inheritdoc />
     protected override QueryBuilderBase<TEntity> CreateWithState(QueryState<TEntity> state)
     {
-        return new DatabaseQueryBuilder<TEntity>(state, ServiceProvider, _contextFactory, _provider);
+        return new DatabaseQueryBuilder<TEntity>(state, ServiceProvider, _contextFactory, _provider, MappingService);
     }
 
     /// <summary>
