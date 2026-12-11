@@ -213,29 +213,18 @@ public abstract class DatabaseRepository<TEntity> : IDatabaseRepository<TEntity>
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
-        // Get primary key values
-        var keyValues = context.Model.FindEntityType(typeof(TEntity))?
-            .FindPrimaryKey()?
-            .Properties
-            .Select(p => p.PropertyInfo?.GetValue(entity))
-            .ToArray();
+        // A key that is not set yet (a generated one at its default) is a new row. Otherwise look the row up without
+        // tracking it; a soft-deleted row with this key still exists and is updated (adding it would violate the
+        // primary key).
+        var exists = context.Entry(entity).IsKeySet
+            && await FindIncludingSoftDeletedAsync(context, KeyValuesOf(context, entity), cancellationToken, tracking: false)
+                .ConfigureAwait(false) is not null;
 
-        if (keyValues is null || keyValues.Length == 0)
-            throw new InvalidOperationException($"Cannot determine primary key for entity {typeof(TEntity).Name}");
-
-        // A soft-deleted row with this key still exists: update it (adding would violate the primary key).
-        var existing = await FindIncludingSoftDeletedAsync(context, keyValues, cancellationToken).ConfigureAwait(false);
-
-        if (existing is not null)
-        {
-            context.Entry(existing).CurrentValues.SetValues(entity);
-        }
-        else
-        {
-            await context.Set<TEntity>().AddAsync(entity, cancellationToken).ConfigureAwait(false);
-        }
-
+        // As UpdateAsync(entity): this row and its owned entities, nothing else of the loaded graph. Copying values onto
+        // the stored row lost the changes of owned types, and adding the entity inserted every row it references.
+        TrackWithOwned(context, entity, exists ? EntityState.Modified : EntityState.Added);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
         return entity;
     }
 

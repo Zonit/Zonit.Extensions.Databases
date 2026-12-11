@@ -154,6 +154,68 @@ public sealed class EditDeleteTrackingTests : IDisposable
         Assert.Equal("Upserted", (await ReadPostAsync()).Title);
     }
 
+    [Fact]
+    public async Task Upsert_ExistingRow_WritesOwnedChanges()
+    {
+        var repository = new PostRepository(CreateFactory());
+        var post = (await repository.GetByIdAsync(PostId))!;
+
+        post.Title = "Upserted";
+        post.Seo.Description = "second";
+        post.Links[0].Url = "https://a2.example";
+        post.Links.Add(new Link { Url = "https://b.example" });
+        await repository.UpsertAsync(post);
+
+        var row = await ReadPostAsync();
+        Assert.Equal("Upserted", row.Title);
+        Assert.Equal("second", row.Seo.Description);
+        Assert.Equal(["https://a2.example", "https://b.example"], row.Links.Select(l => l.Url).Order());
+    }
+
+    [Fact]
+    public async Task Upsert_ExistingRow_LeavesRelatedRowsAlone()
+    {
+        var repository = new PostRepository(CreateFactory());
+        var post = await LoadPostWithCommentAuthorsAsync(repository);
+
+        post.Title = "Upserted";
+        post.Comments[0].Text = "edited through the graph";
+        await repository.UpsertAsync(post);
+
+        Assert.Equal("Upserted", (await ReadPostAsync()).Title);
+        Assert.DoesNotContain(_commands, sql => sql.Contains("UPDATE \"Comments\"", StringComparison.Ordinal) || sql.Contains("UPDATE \"Authors\"", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Upsert_NewRow_WithALoadedNavigation_InsertsOnlyTheRow()
+    {
+        var repository = new PostRepository(CreateFactory());
+        var loaded = await LoadPostWithCommentAuthorsAsync(repository);
+        var id = Guid.NewGuid();
+
+        // The comments (and their author) exist: inserting the graph failed on their primary keys.
+        await repository.UpsertAsync(new Post { Id = id, Title = "New", Seo = new Seo { Description = "new" }, Comments = loaded.Comments });
+
+        await using var db = await CreateFactory().CreateDbContextAsync();
+        Assert.Equal("New", (await db.Posts.SingleAsync(p => p.Id == id)).Title);
+        Assert.Equal(2, await db.Comments.CountAsync());
+        Assert.All(await db.Comments.ToListAsync(), comment => Assert.Equal(PostId, comment.PostId));
+    }
+
+    [Fact]
+    public async Task Upsert_NewRowWithoutKey_InsertsWithAGeneratedKey()
+    {
+        var repository = new PostRepository(CreateFactory());
+
+        var post = await repository.UpsertAsync(new Post { Title = "Keyless", Seo = new Seo { Description = "new" } });
+
+        // No lookup: a key that is not set yet cannot match a row.
+        Assert.DoesNotContain(_commands, sql => sql.TrimStart().StartsWith("SELECT", StringComparison.Ordinal));
+        Assert.NotEqual(Guid.Empty, post.Id);
+        await using var db = await CreateFactory().CreateDbContextAsync();
+        Assert.Equal("Keyless", (await db.Posts.SingleAsync(p => p.Id == post.Id)).Title);
+    }
+
     // === Soft delete and restore ===
 
     [Fact]

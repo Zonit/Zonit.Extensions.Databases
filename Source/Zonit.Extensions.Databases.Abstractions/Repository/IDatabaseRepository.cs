@@ -88,9 +88,9 @@ public interface IDatabaseRepository<TEntity> where TEntity : class
     /// Updates an existing entity: every column of its row, with the values it has now.
     /// </summary>
     /// <remarks>
-    /// Only this row and its owned types are written (a new item of an owned collection is inserted). Entities it
-    /// references, such as a loaded <c>Include</c>, are neither written nor attached, so a graph that holds two copies
-    /// of one related row saves too. Before 11.0 the whole graph was attached and written. To change some columns
+    /// Only this row and its owned types are written (a new item of an owned collection is inserted; one removed from it
+    /// stays, as this reads nothing). Entities it references, such as a loaded <c>Include</c>, are neither written nor
+    /// attached, so a graph that holds two copies of one related row saves too. Before 11.0 the whole graph was attached and written. To change some columns
     /// without overwriting the others, use <see cref="UpdateAsync(Guid, Action{TEntity}, CancellationToken)"/>.
     /// </remarks>
     /// <param name="entity">The entity to update.</param>
@@ -129,8 +129,15 @@ public interface IDatabaseRepository<TEntity> where TEntity : class
     /// If the entity exists by primary key, it's updated. Otherwise, it's inserted.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// Writes as <see cref="UpdateAsync(TEntity, CancellationToken)"/> does: this row and its owned types (a new item of
+    /// an owned collection is inserted), nothing it references. A new row is inserted alone too: a loaded navigation is
+    /// neither inserted nor attached.
+    /// </para>
+    /// <para>
     /// A soft-deleted row with the same key counts as existing: it is overwritten with all values of
     /// <paramref name="entity"/>, including <c>DeletedAt</c> (so a <see langword="null"/> one restores it).
+    /// </para>
     /// </remarks>
     /// <param name="entity">The entity to upsert.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
