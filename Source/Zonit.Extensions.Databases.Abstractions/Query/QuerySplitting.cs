@@ -9,8 +9,8 @@ namespace Zonit.Extensions.Databases;
 public enum QuerySplitting
 {
     /// <summary>
-    /// The provider decides. SQL Server: the context's <c>UseQuerySplittingBehavior</c> when one is configured,
-    /// otherwise a split query when the query loads a collection.
+    /// The repository decides, on every provider: the context's <c>UseQuerySplittingBehavior</c> when one is
+    /// configured, otherwise a split query when the query loads a collection.
     /// </summary>
     Default = 0,
 

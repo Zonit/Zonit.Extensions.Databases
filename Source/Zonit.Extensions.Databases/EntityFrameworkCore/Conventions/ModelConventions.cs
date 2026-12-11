@@ -305,7 +305,7 @@ internal static class ModelConventions
             .Properties<Schedule>()
             .HaveConversion<ScheduleConverter>()
             .HaveMaxLength(Schedule.StorageSize);
-        // Schedule stored as varbinary(16)
+        // Schedule stored as varbinary(20) (Schedule.StorageSize; bytea on PostgreSQL)
 
         configurationBuilder
             .Properties<IpAddress>()
@@ -551,7 +551,8 @@ internal sealed class FileSizeConverter : ValueConverter<FileSize, long>
 
 /// <summary>
 /// Value converter for <see cref="Schedule"/> value object.
-/// Stores the schedule as a fixed 16-byte binary blob — maps to SQL <c>varbinary(16)</c>.
+/// Stores the schedule as a fixed <see cref="Schedule.StorageSize"/>-byte (20) binary blob: <c>varbinary(20)</c> on SQL
+/// Server, <c>bytea</c> on PostgreSQL.
 /// Empty/short blobs deserialize to <see cref="Schedule.Empty"/>.
 /// </summary>
 internal sealed class ScheduleConverter : ValueConverter<Schedule, byte[]>
