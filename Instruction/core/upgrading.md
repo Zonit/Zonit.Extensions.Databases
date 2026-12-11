@@ -1,5 +1,5 @@
 ---
-description: "Upgrading from 1.1.x and from 11.0.0-preview.1: renamed and removed APIs with their replacements, and the behaviour changes to check in existing code."
+description: "Upgrading from 1.1.x and between the 11.0 previews: renamed and removed APIs with their replacements, and the behaviour changes to check in existing code."
 ---
 
 # Upgrading
@@ -41,6 +41,41 @@ parameter simply do not compile. Then check:
     `Mode = MigrationMode.Background` to keep the old behaviour. Code that finds the library's `MigrationEvent<TContext>`
     hosted services by type name, to migrate before startup, finds them only in `Background` mode; in `Gated` mode the
     gate keeps the app off the old schema instead.
+
+Also changed, usually nothing to do:
+
+- Edits (`UpdateAsync(id, action)`, soft deletes, `RestoreAsync`, `UpdateRangeAsync`) write only the columns that
+  changed, so a concurrent change to another column is kept; `UpdateRangeAsync` counts only the rows it changed.
+- A second soft delete keeps the first `DeletedAt` and returns `false`; so does a soft delete of a missing row (1.1.x
+  threw `DbUpdateConcurrencyException`).
+- `.Extension(...)` calls each provider once per read with the distinct ids (`InitializeManyAsync`), in one DI scope;
+  a provider can implement `InitializeManyAsync` to load them in one request.
+- Only queries that load a collection are split, the context's `UseQuerySplittingBehavior` wins, and a split read
+  retries once, then throws `DbQueryConcurrencyException` (queries.md).
+- Startup migrations of different databases run in parallel; those of one database still one at a time. A migration
+  that uses a context of another database waits for it instead of failing.
+- A number that is not a mode in `Database:Migrations:Mode` fails with `OptionsValidationException`.
+- A missing `Database` section throws `DatabaseException` when the host starts (or at the first database use), not
+  inside `AddDbSqlServer`; no second service provider is built.
+- `Database:Contexts:{ContextTypeName}` can give one context its own connection settings.
+- The connection string uses `Raw` and `Port`; an invalid keyword in `Parameters` fails at startup.
+- Stored value objects always read back: `Currency`, `Title`, `Description` and `Url` read through `FromStorage`, so a
+  value valid in 1.1.x reads and writes back unchanged; a converter of your own should call `FromStorage` too. A
+  stored relative `Url` reads back as stored.
+- `Percent`, `Slug` and `UserAgent` are mapped by convention (value-objects.md).
+- EF Core command logs follow your logging configuration (the Release build no longer forces them to `Warning`).
+- Microsoft.Data.SqlClient 7: Entra ID authentication needs `Microsoft.Data.SqlClient.Extensions.Azure`.
+- A custom `IFilterableQuery<TEntity>` adds `AsSingleQuery`, `AsSplitQuery`, `WithDeleted` and `OnlyDeleted`; a
+  custom repository implements `ISoftDeleteProvider<T>`/`ISoftDeleteRangeProvider<T>` for the soft-delete extensions.
+
+EF Core 11 changes in your own code
+([breaking changes](https://learn.microsoft.com/en-us/ef/core/what-is-new/ef-core-11.0/breaking-changes)):
+
+- The `EFOptimizeContext` MSBuild property is removed: use `EFScaffoldModelStage` and `EFPrecompileQueriesStage`.
+- Owned JSON collections without a key (`OwnsMany(..., b => b.ToJson())`) are obsolete: use
+  `ComplexCollection(..., b => b.ToJson())` or give the owned type a key.
+- New migrations get class names with the migration id, and the EF tools no longer bring in
+  `Microsoft.EntityFrameworkCore.Design`: reference it in the project you run `dotnet ef` against.
 
 ## From 11.0.0-preview.1
 

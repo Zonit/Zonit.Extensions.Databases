@@ -1069,170 +1069,24 @@ What differs from SQL Server:
 
 ## :arrow_up: Upgrading to 11.0
 
-Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10.0`.
+Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10.0`. Renamed methods are compile
+errors (`CS0619`) that name the replacement. These changes still compile, so check for them:
 
-- **Lists are never `null`: `GetListAsync` and `SelectAsync` are replaced by `ToListAsync`.** In 1.1.x they returned
-  `null` when no rows matched. Changing only their return type would have kept `?? []` and `is null` checks compiling
-  with a changed meaning, so the old names are now compile errors (`CS0619`) that name the replacement:
+| Change in 11.0 | What to do |
+|---|---|
+| `GetListAsync`/`SelectAsync` are `ToListAsync`, which never returns `null` | follow the CS0619 message; remove `?? []` and `is null` checks |
+| `DeleteAsync(x)` removes the row, also of an `ISoftDeletable` entity | write `SoftDeleteAsync(x)` where the row must stay |
+| Soft-deleted rows are hidden from reads and `GetByIdAsync` | add `WithDeleted()` where they are needed |
+| `UpdateAsync(entity)`/`DeleteAsync(entity)` write only the given row, not the loaded graph | save children through their own repository |
+| `.Extension(...)` throws when no `IDatabaseExtension<T>` or `{Property}Id` exists | register the provider or fix the property |
+| An `X` + `XId` pair whose `X` the app maps is a navigation | add the migration, or `[NotMapped]` |
+| Your `HasMaxLength`/`HasPrecision` on a value-object property applies | check the next migration |
+| Startup migrations are `Gated` by default (since 1.1.4) | `Mode = MigrationMode.Background` for the old behaviour |
+| EF Core 11 defaults to compatibility level 160 | set `Database:CompatibilityLevel` on SQL Server 2019 |
 
-  | 1.1.x | 11.0 |
-  |-------|------|
-  | `GetListAsync()` (query and repository) | `ToListAsync()` |
-  | `GetListAsync<TDto>()` | `ToListAsync<TDto>()` |
-  | `SelectAsync(x => ...)` | `ToListAsync(x => ...)` |
-
-  The result is an empty list when no rows match: remove `?? []`, `?? new List<T>()` and `is null` / `!= null` checks
-  on it, and replace "not found" branches with `Count == 0`. A library compiled against 1.1.x still binds to the old
-  methods, which now return an empty list.
-- **`DeleteAsync` always deletes; a soft delete is `SoftDeleteAsync`.** In 1.1.x `DeleteAsync` soft-deleted every
-  `ISoftDeletable` entity unless the call passed `forceDelete: true`. In 11.0 `DeleteAsync` and `DeleteRangeAsync`
-  always remove the rows, also of `ISoftDeletable` entities, and take only the entity or the key and a
-  `CancellationToken`. The new `SoftDeleteAsync` and `SoftDeleteRangeAsync` set `DeletedAt` and call `OnSoftDelete`;
-  they are extension methods that compile only for `ISoftDeletable` entities (see
-  [Soft Delete with ISoftDeletable](#soft-delete-with-isoftdeletable)). Reads still hide soft-deleted rows.
-
-  | 1.1.x | 11.0 |
-  |-------|------|
-  | `DeleteAsync(x)` on an `ISoftDeletable` entity (soft) | `SoftDeleteAsync(x)` |
-  | `DeleteAsync(x, forceDelete: true)` / `DeleteAsync(x, true)` | `DeleteAsync(x)` |
-  | `DeleteAsync(x)` on any other entity | unchanged |
-  | `DeleteRangeAsync()` (always hard) | unchanged; `SoftDeleteRangeAsync()` is new |
-
-  Calls that pass `forceDelete`, by name or by position, no longer compile. **`DeleteAsync(x)` on an `ISoftDeletable`
-  entity still compiles and now removes the row**: search for `DeleteAsync(` on those entities and change it to
-  `SoftDeleteAsync(` where the row should stay. A mock of a repository interface needs `ISoftDeleteProvider<T>` for
-  `SoftDeleteAsync` (Moq: `mock.As<ISoftDeleteProvider<Blog>>()`).
-- **Unused public types are removed**: `Context<TContext>`, `IContext<TContext>`, `IContextBase` and `ContextBase`
-  (and the `Context<TContext>` service `AddDbSqlServer` registered), `RepositoryAttribute`, and the
-  `Zonit.Extensions.Databases.Accessors` namespace with its source generators, which were never packed.
-  `DbContextFactoryAdapter<TContext>` and `SqlServerQueryBuilder<TEntity>` are internal; `QueryBuilderBase`,
-  `QueryState`, `IncludeInfo` and `OrderingInfo` are infrastructure for provider packages, hidden from IntelliSense.
-- **Edits and deletes no longer attach the loaded graph** (#4). `UpdateAsync(entity)` and `DeleteAsync(entity)` attached
-  every entity reachable from the one given, so a graph read with `Include` that held one related row twice (a no-tracking
-  read materializes it once per reference) threw "another instance with the same key value is already being tracked",
-  and an update wrote the related rows back with the values they were read with. Now only the given row and its owned
-  types are written. If you relied on `UpdateAsync(parent)` to insert or update children, save them through their own
-  repository. A hard `DeleteAsync(entity)` no longer deletes or detaches loaded children itself: the database's delete
-  rule decides, so a relationship configured `Restrict` or `ClientSetNull` now fails instead of nulling the loaded rows.
-- **Edits write only what changed**: `UpdateAsync(id, action)`, soft deletes and `RestoreAsync` used to mark every
-  column modified, which overwrote a concurrent change to another column. They also work on a context that defaults to
-  no tracking; on one, `UpsertAsync` of an existing row used to save nothing.
-- **Each context can have its own connection**: `Database:Contexts:{ContextTypeName}` overrides the shared `Database`
-  settings for that context, and a new `AddDbSqlServer` overload gives the whole `DbContextOptionsBuilder` (see
-  *Connection Settings*). Nothing changes for applications with one database.
-- **`modelBuilder.UseZonitValueObjects()` is removed** (a compile error that names the replacement): call
-  `configurationBuilder.UseZonitValueObjectConventions()` in `ConfigureConventions`, which `DatabaseContextBase`
-  already does. Explicit configuration in `OnModelCreating` wins over the conventions.
-- **Startup migrations** work as in 1.1.4 (see [`upgrading.md`](Instruction/core/upgrading.md) when coming from
-  an older 1.1.x): `Gated` is the default, and the obsolete `MigrationOptions.UseBackgroundMigration` and
-  `AddDbMigrationSqlServer<TContext>(bool)` are removed; set `Mode` instead (`true` was `MigrationMode.Background`,
-  `false` was `MigrationMode.Blocking`).
-- **Startup migrations run in parallel where they can** (see [Migrations](#migrations)). 1.1.4 ran them one at a
-  time across the whole process. Now the pending checks of all contexts run together, and a context with nothing
-  pending is ready right after its check. Only migrations of the same database run one at a time, in registration
-  order; different databases migrate in parallel. `Blocking` startup takes as long as the slowest database. A
-  migration that uses a context of another database now waits for it instead of failing.
-- **Observability**: startup migrations publish the meter and activity source `Zonit.Extensions.Databases`
-  and log with event ids 2101–2123 in the category `Zonit.Extensions.Databases.Migrations.MigrationGate` (see
-  [Observability](#observability)). The log messages keep their text. 11.0.0-preview.1 used
-  `Zonit.Extensions.Databases.SqlServer` and `Zonit.Extensions.Databases.SqlServer.Migrations.MigrationGate`.
-- **Settings validation**: a number that is not a mode in `Database:Migrations:Mode` (`"7"`) now fails with
-  `OptionsValidationException` instead of `InvalidOperationException`.
-- **Soft-deleted rows are hidden** in contexts deriving from `DatabaseContextBase` (see
-  [Soft-Deleted Rows Are Hidden](#soft-deleted-rows-are-hidden)): reads and `GetByIdAsync` no longer return them, and
-  `SoftDeleteAsync(id)` returns `false` for a row that is already soft-deleted (`DeleteAsync(id)` removes it). Use
-  `WithDeleted()` where you need them, or `EnableSoftDeleteFilter => false` to keep the old behavior.
-- **A second soft delete keeps the first `DeletedAt`.** `SoftDeleteAsync(entity)` returns `false` and writes nothing
-  when the object's `DeletedAt` is set or its row is already soft-deleted (the object was read earlier), as the id
-  overloads do; in 1.1.x a soft delete of such an object stamped a new `DeletedAt`. It also returns `false` for an
-  object whose row does not exist, where 1.1.x threw `DbUpdateConcurrencyException`.
-- `RestoreAsync` throws `InvalidOperationException` for an entity that does not implement `ISoftDeletable` before it
-  queries, and no longer ignores your other query filters.
-- **`.Extension(...)` fails loudly and loads a page at once** (see *Extension Properties*).
-  A read throws `InvalidOperationException` when no `IDatabaseExtension<T>` is registered for the property, when the
-  expression is not a property of the entity, or when there is no `Guid` `{Property}Id`; in 1.1.x the property stayed
-  `null`. Providers are called once per extension per read with the distinct ids (`InitializeManyAsync`), in one DI
-  scope, instead of once per row in a scope each; existing providers keep working, and can implement
-  `InitializeManyAsync` to load the page in one request.
-- **`UpdateRangeAsync` writes only what the action changed.** In 1.1.x it marked every column of every selected row
-  modified, so a concurrent change to another column was overwritten, and its count included rows the action left
-  unchanged. It now writes only the changed columns of the changed rows and counts only those. It returns `int`, 0
-  when no row changed; 1.1.x and 11.0.0-preview.1 returned `int?` and `null` there, so `?? 0` and `is null` checks on
-  the result no longer compile.
-- **Value-object configuration**: `DatabaseContextBase` used to overwrite your own `HasMaxLength`/`HasPrecision` on a
-  value-object property; it now applies, so the next migration may change those columns.
-- **Stored value objects always read back** (Zonit.Extensions 11.0 is stricter on input). `Currency` accepts only ISO
-  4217 and listed crypto codes, `Title`/`Description` count `MaxLength` in UTF-16 chars rather than graphemes, and
-  `Url` is capped at 2048. Rows are an archive, so the converters read through `Currency.FromStorage`,
-  `Title.FromStorage`, `Description.FromStorage` and `Url.FromStorage`: a code 1.1.x accepted that is no longer
-  listed, or a title, description or URL past the new limit (possible in a column configured wider than the default,
-  or a JSON column), reads back unchanged and writes back unchanged, instead of failing the query. New input is still
-  checked strictly. Nothing to do for the default mappings; a converter of your own that calls `new Currency(v)`,
-  `new Title(v)` or `Url.TryCreate` should call `FromStorage` instead.
-- **Split queries**: only queries that load a collection are split, and the context's `UseQuerySplittingBehavior` is
-  respected. A split query can throw `DbQueryConcurrencyException` (see
-  [Single and Split Queries](#single-and-split-queries)).
-- **Compatibility level 160** is EF Core 11's default: set `Database:CompatibilityLevel` on SQL Server 2019.
-- **Connection string**: `Raw` and `Port` are now used, and an invalid keyword in `Parameters` fails at startup.
-- **Microsoft.Data.SqlClient 7**: Entra ID authentication needs `Microsoft.Data.SqlClient.Extensions.Azure`.
-- `IFilterableQuery<TEntity>` has new members (`AsSingleQuery`, `AsSplitQuery`, `WithDeleted`, `OnlyDeleted`), which
-  a custom implementation must add. A custom `IDatabaseRepository<TEntity>` or query implements `ISoftDeleteProvider<TEntity>`
-  or `ISoftDeleteRangeProvider<TEntity>` to support `SoftDeleteAsync`/`SoftDeleteRangeAsync`; without it they throw
-  `NotSupportedException`.
-
-EF Core 11 changes that concern your own code rather than this library (see the
-[EF Core 11 breaking changes](https://learn.microsoft.com/en-us/ef/core/what-is-new/ef-core-11.0/breaking-changes)):
-
-- The `EFOptimizeContext` MSBuild property is removed; use `EFScaffoldModelStage` and `EFPrecompileQueriesStage`
-  (`build` or `publish`).
-- Owned JSON collections without a key (`OwnsMany(..., b => b.ToJson())`) are obsolete and log
-  `OwnedEntityMappedToJsonCollectionWarning`; map them with `ComplexCollection(..., b => b.ToJson())` or give the owned
-  type a key. The library maps none.
-- New migrations get class names with the migration ID (`_20261118152232_AddBlog`), and the EF tools packages no longer
-  bring in `Microsoft.EntityFrameworkCore.Design`: reference it in the project you run `dotnet ef` against.
-
-### Coming from 11.0.0-preview.1
-
-- **The shared EF Core code moved into `Zonit.Extensions.Databases`**, which the provider packages bring in. The public
-  SQL Server names (`SqlServerRepository`, `DatabaseContextBase`, `RepositoryContext`, `ModelBuilderExtensions`,
-  `AddDbSqlServer`) keep their namespaces. Types that only the library used are internal now: the value converters,
-  `SoftDeleteQueryFilterConvention`, `QueryBuilderBase`, `QueryState`, `IncludeInfo`, `OrderingInfo`.
-- **`CompatibilityLevel` moved to `SqlServerDatabaseOptions`.** The `Database:CompatibilityLevel` key is unchanged;
-  code that set `DatabaseOptions.CompatibilityLevel` configures `SqlServerDatabaseOptions` instead.
-  `DatabaseOptions.Port` is `int?`: `null` (the default) means the provider's port.
-- **Telemetry and log names** are `Zonit.Extensions.Databases` and `Zonit.Extensions.Databases.Migrations.MigrationGate`
-  (see [Observability](#observability)).
-- **`AddDbMigration<TContext>()`** registers a startup migration for a context you register yourself, on any provider;
-  `AddDbMigrationSqlServer` forwards to it. `AddDatabaseExtension`, `ConfigureDatabaseMigrations` and `AddDbMigration`
-  are in `DatabaseServiceCollectionExtensions` (still namespace `Zonit.Extensions`); only a static call through the
-  old class name, `ServiceCollectionExtensions.AddDatabaseExtension(...)`, needs the new one.
-- **`SqlServerRepository<TEntity>`** lost its protected constructor `(IDbContextFactory<DbContext>, IServiceProvider,
-  bool)`; derive from `SqlServerRepository<TEntity, TContext>` or use the public constructor.
-- **`UpdateRangeAsync` returns `int`**, 0 when no row changed (was `int?`, `null`).
-- **Full-text terms are parameters.** `WhereFullText`/`WhereFreeText` used to put the term into the SQL as a literal, so
-  every term compiled a new query and a new plan.
-- **Pages**: `ToPageAsync` and `ToLastPageAsync` on `IOrderedQuery<TEntity>` return a `Page<T>` (see [Pages](#pages)).
-  A custom implementation of `IOrderedQuery<TEntity>` must add them.
-- **Trimming annotations**: `TContext` of `RepositoryContext<TContext>`, `AddDbMigration<TContext>` and
-  `AddDbMigrationSqlServer<TContext>` has EF Core's `[DynamicallyAccessedMembers]` annotation. A concrete context meets
-  it; generic code that passes its own `TContext` on gets IL2091 under trim analysis until it adds the same annotation.
-  See [Trimming and Native AOT](#zap-trimming-and-native-aot).
-- **Testing helper**: the new `Zonit.Extensions.Databases.Testing` package runs your context and repositories on
-  SQLite in memory or a real server (see [Testing Your Repositories](#test_tube-testing-your-repositories)).
-- **Extensions of related entities**: `.Extension(navigation, property)` on `IFilterableQuery<TEntity>` and
-  `IDatabaseRepository<TEntity>` (see [Extensions of Related Entities](#4-extensions-of-related-entities)). A custom
-  implementation of those interfaces must add the two overloads.
-
-### Coming from 1.1.4 or earlier
-
-11.0 includes the 1.1.5 changes:
-
-- **Bulk operations honour ordering and paging.** `DeleteRangeAsync` and `UpdateRangeAsync` affect the rows a read of the same query would return; up to 1.1.4 they ignored `OrderBy`, `Skip` and `Take` and affected every matching row. See [Bulk Update and Delete](#bulk-update-and-delete).
-- **Real navigations are no longer ignored.** `IgnoreExtensionProperties` keeps an `X` + `XId` pair whose type the app maps (a `DbSet`, explicit configuration, an owned type). If your model has one, EF Core reports pending model changes: add a migration for the new foreign key, or keep the old mapping with `[NotMapped]`. See [Entity Model](#2-entity-model-no-notmapped-needed).
-- **No registration-time failure.** A missing `Database` section throws `DatabaseException` when the host starts (or at the first database use) instead of inside `AddDbSqlServer`, and no second service provider is built.
-- **EF Core command logs follow your logging configuration.** The Release build no longer forces `Microsoft.EntityFrameworkCore.Database.Command` to `Warning`. To keep the old quiet logs, set that category to `Warning` under `Logging:LogLevel`. See [Logging](#logging).
-- **`Url` reads relative URLs.** A stored relative URL reads back as stored instead of failing the query; a value that does not parse reads as `Url.Empty`.
-- **New value objects mapped:** `Percent` (`decimal(18,4)`), `Slug` (`varchar(120)`) and `UserAgent` (`varchar(512)`). A property switched to one of these types keeps an existing column through explicit configuration.
+Everything else, the notes for each 11.0 preview and EF Core 11's own changes are in
+[`Instruction/core/upgrading.md`](Instruction/core/upgrading.md); what each preview added is in
+[`Instruction/core/changelog.md`](Instruction/core/changelog.md).
 
 
 ## :robot: AI Assistant Instructions
