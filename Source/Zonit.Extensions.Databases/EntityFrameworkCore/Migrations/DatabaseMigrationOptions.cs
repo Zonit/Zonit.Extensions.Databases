@@ -8,8 +8,8 @@ namespace Zonit.Extensions;
 /// </summary>
 /// <remarks>
 /// <para>
-/// For each setting, a value set for the context (<see cref="MigrationOptions"/>) wins over this global value, which
-/// wins over the built-in default.
+/// For each setting, a value set for the context (<see cref="ContextMigrationOptions"/>) wins over this global value,
+/// which wins over the built-in default.
 /// </para>
 /// <para>
 /// The settings are read when the host starts, or on the first database use of the context if that comes first.

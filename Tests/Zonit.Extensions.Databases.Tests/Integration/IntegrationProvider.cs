@@ -58,7 +58,7 @@ public abstract class IntegrationProvider
 
     public abstract IIntegrationDatabase CreateDatabase();
 
-    public abstract IServiceCollection AddDb<TContext>(IServiceCollection services, Action<MigrationOptions> configureMigration)
+    public abstract IServiceCollection AddDb<TContext>(IServiceCollection services, Action<ContextMigrationOptions> configureMigration)
         where TContext : DbContext;
 
     public abstract IDatabaseRepository<TEntity> Repository<TEntity, TContext>(IDbContextFactory<TContext> factory, IServiceProvider services)
@@ -71,7 +71,7 @@ public abstract class IntegrationProvider
 
         public override IIntegrationDatabase CreateDatabase() => new SqlServerTestDatabase();
 
-        public override IServiceCollection AddDb<TContext>(IServiceCollection services, Action<MigrationOptions> configureMigration)
+        public override IServiceCollection AddDb<TContext>(IServiceCollection services, Action<ContextMigrationOptions> configureMigration)
             => services.AddDbSqlServer<TContext>(configureMigration);
 
         public override IDatabaseRepository<TEntity> Repository<TEntity, TContext>(IDbContextFactory<TContext> factory, IServiceProvider services)
@@ -89,7 +89,7 @@ public abstract class IntegrationProvider
 
         public override IIntegrationDatabase CreateDatabase() => new PostgreSqlTestDatabase();
 
-        public override IServiceCollection AddDb<TContext>(IServiceCollection services, Action<MigrationOptions> configureMigration)
+        public override IServiceCollection AddDb<TContext>(IServiceCollection services, Action<ContextMigrationOptions> configureMigration)
             => services.AddDbPostgreSql<TContext>(configureMigration);
 
         public override IDatabaseRepository<TEntity> Repository<TEntity, TContext>(IDbContextFactory<TContext> factory, IServiceProvider services)

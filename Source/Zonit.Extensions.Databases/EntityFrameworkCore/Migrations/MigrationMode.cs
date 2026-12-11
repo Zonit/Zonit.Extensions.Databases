@@ -5,7 +5,7 @@ namespace Zonit.Extensions;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Set it per context with <see cref="MigrationOptions.Mode"/>, or for every context with
+/// Set it per context with <see cref="ContextMigrationOptions.Mode"/>, or for every context with
 /// <see cref="DatabaseMigrationOptions.Mode"/>. The default is <see cref="Gated"/>.
 /// </para>
 /// <para>

@@ -37,7 +37,7 @@ public static class ServiceCollectionExtensions
     [RequiresDynamicCode("EF Core isn't fully compatible with NativeAOT.")]
     public static IServiceCollection AddDbSqlServer<TContext>(
         this IServiceCollection services,
-        Action<MigrationOptions> configureMigration) where TContext : DbContext
+        Action<ContextMigrationOptions> configureMigration) where TContext : DbContext
         => services.AddDbSqlServer<TContext>(configureMigration, configureSqlServer: null);
 
     /// <summary>
@@ -59,7 +59,7 @@ public static class ServiceCollectionExtensions
     [RequiresDynamicCode("EF Core isn't fully compatible with NativeAOT.")]
     public static IServiceCollection AddDbSqlServer<TContext>(
         this IServiceCollection services,
-        Action<MigrationOptions> configureMigration,
+        Action<ContextMigrationOptions> configureMigration,
         Action<SqlServerDbContextOptionsBuilder>? configureSqlServer) where TContext : DbContext
         => services.AddDbSqlServer<TContext>(configureMigration, configureSqlServer, configureContext: null);
 
@@ -91,13 +91,13 @@ public static class ServiceCollectionExtensions
     [RequiresDynamicCode("EF Core isn't fully compatible with NativeAOT.")]
     public static IServiceCollection AddDbSqlServer<TContext>(
         this IServiceCollection services,
-        Action<MigrationOptions> configureMigration,
+        Action<ContextMigrationOptions> configureMigration,
         Action<SqlServerDbContextOptionsBuilder>? configureSqlServer,
         Action<IServiceProvider, DbContextOptionsBuilder>? configureContext) where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(configureMigration);
 
-        var migrationOptions = new MigrationOptions();
+        var migrationOptions = new ContextMigrationOptions();
         configureMigration(migrationOptions);
 
         services.AddDbOptionsSqlServer();

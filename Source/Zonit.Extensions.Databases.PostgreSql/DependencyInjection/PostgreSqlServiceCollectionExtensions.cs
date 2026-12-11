@@ -36,7 +36,7 @@ public static class PostgreSqlServiceCollectionExtensions
     [RequiresDynamicCode("EF Core isn't fully compatible with NativeAOT.")]
     public static IServiceCollection AddDbPostgreSql<TContext>(
         this IServiceCollection services,
-        Action<MigrationOptions> configureMigration) where TContext : DbContext
+        Action<ContextMigrationOptions> configureMigration) where TContext : DbContext
         => services.AddDbPostgreSql<TContext>(configureMigration, configurePostgreSql: null);
 
     /// <summary>
@@ -57,7 +57,7 @@ public static class PostgreSqlServiceCollectionExtensions
     [RequiresDynamicCode("EF Core isn't fully compatible with NativeAOT.")]
     public static IServiceCollection AddDbPostgreSql<TContext>(
         this IServiceCollection services,
-        Action<MigrationOptions> configureMigration,
+        Action<ContextMigrationOptions> configureMigration,
         Action<NpgsqlDbContextOptionsBuilder>? configurePostgreSql) where TContext : DbContext
         => services.AddDbPostgreSql<TContext>(configureMigration, configurePostgreSql, configureContext: null);
 
@@ -89,13 +89,13 @@ public static class PostgreSqlServiceCollectionExtensions
     [RequiresDynamicCode("EF Core isn't fully compatible with NativeAOT.")]
     public static IServiceCollection AddDbPostgreSql<TContext>(
         this IServiceCollection services,
-        Action<MigrationOptions> configureMigration,
+        Action<ContextMigrationOptions> configureMigration,
         Action<NpgsqlDbContextOptionsBuilder>? configurePostgreSql,
         Action<IServiceProvider, DbContextOptionsBuilder>? configureContext) where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(configureMigration);
 
-        var migrationOptions = new MigrationOptions();
+        var migrationOptions = new ContextMigrationOptions();
         configureMigration(migrationOptions);
 
         services.AddDbOptionsPostgreSql();

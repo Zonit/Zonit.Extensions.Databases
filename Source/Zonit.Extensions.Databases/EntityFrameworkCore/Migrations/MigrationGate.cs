@@ -127,7 +127,7 @@ internal sealed class MigrationGate<TContext>(IServiceProvider services) : IMigr
     private volatile bool _optionsRead;
 
     /// <summary>
-    /// The name of the per-context <see cref="MigrationOptions"/>.
+    /// The name of the per-context <see cref="ContextMigrationOptions"/>.
     /// </summary>
     public static string OptionsName { get; } = typeof(TContext).FullName ?? typeof(TContext).Name;
 
@@ -352,7 +352,7 @@ internal sealed class MigrationGate<TContext>(IServiceProvider services) : IMigr
             return (false, MigrationMode.Gated);
 
         var global = services.GetService<IOptionsMonitor<DatabaseMigrationOptions>>()?.CurrentValue;
-        var context = services.GetService<IOptionsMonitor<MigrationOptions>>()?.Get(OptionsName);
+        var context = services.GetService<IOptionsMonitor<ContextMigrationOptions>>()?.Get(OptionsName);
 
         // Per context (explicit) > global > built-in default.
         return (

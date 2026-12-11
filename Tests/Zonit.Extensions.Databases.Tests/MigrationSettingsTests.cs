@@ -158,9 +158,9 @@ public class MigrationSettingsTests
 
         using var provider = services.BuildServiceProvider();
         var exception = Assert.Throws<OptionsValidationException>(() => provider.GetServices<IHostedService>().ToList());
-        Assert.Equal(typeof(MigrationOptions), exception.OptionsType);
+        Assert.Equal(typeof(ContextMigrationOptions), exception.OptionsType);
         Assert.Equal(
-            $"MigrationOptions.Mode of {typeof(BlogDbContext).FullName} must be Gated, Blocking or Background, not 7.",
+            $"ContextMigrationOptions.Mode of {typeof(BlogDbContext).FullName} must be Gated, Blocking or Background, not 7.",
             Assert.Single(exception.Failures));
     }
 

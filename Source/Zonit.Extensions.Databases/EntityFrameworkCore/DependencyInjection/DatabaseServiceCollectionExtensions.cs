@@ -15,51 +15,6 @@ using Zonit.Extensions.Databases.Migrations;
 namespace Zonit.Extensions;
 
 /// <summary>
-/// Startup-migration settings of one context, passed to <c>AddDbSqlServer&lt;TContext&gt;(options =&gt; ...)</c> or
-/// <c>AddDbPostgreSql&lt;TContext&gt;(options =&gt; ...)</c>.
-/// </summary>
-/// <remarks>
-/// For each setting, a value set here wins over the global <see cref="DatabaseMigrationOptions"/> (set with
-/// <see cref="DatabaseServiceCollectionExtensions.ConfigureDatabaseMigrations"/> or in configuration under
-/// <c>Database:Migrations</c>), which wins over the built-in default. The settings are resolved when the host starts,
-/// so the order in which the host and the plugins register services does not matter. A setting left unset here
-/// follows the global value.
-/// </remarks>
-public sealed class MigrationOptions
-{
-    private bool? _autoMigrate;
-
-    /// <summary>
-    /// Whether pending EF Core migrations of this context are applied on startup. When not set, the global
-    /// <see cref="DatabaseMigrationOptions.AutoMigrate"/> applies (default: <see langword="true"/>).
-    /// </summary>
-    /// <remarks>
-    /// Reading it returns the value set on this instance, or <see langword="true"/> when none was set.
-    /// <see langword="false"/> registers no startup migration for the context at all.
-    /// </remarks>
-    public bool AutoMigrate
-    {
-        get => _autoMigrate ?? true;
-        set => _autoMigrate = value;
-    }
-
-    /// <summary>
-    /// How the migrations of this context are applied on startup. <see langword="null"/> (the default) follows the
-    /// global <see cref="DatabaseMigrationOptions.Mode"/>, whose default is <see cref="MigrationMode.Gated"/>.
-    /// </summary>
-    /// <remarks>
-    /// A value that is not a <see cref="MigrationMode"/> member fails validation
-    /// (<see cref="Microsoft.Extensions.Options.OptionsValidationException"/>) when the host starts.
-    /// </remarks>
-    public MigrationMode? Mode { get; set; }
-
-    /// <summary>
-    /// <see cref="AutoMigrate"/> if it was set on this instance.
-    /// </summary>
-    internal bool? ExplicitAutoMigrate => _autoMigrate;
-}
-
-/// <summary>
 /// Registration every provider shares: startup-migration settings and migrations of a context registered another way,
 /// and <see cref="IDatabaseExtension{TExtension}"/> providers. The provider packages add <c>AddDbSqlServer</c> and
 /// <c>AddDbPostgreSql</c>, which use these.
@@ -69,7 +24,7 @@ public static class DatabaseServiceCollectionExtensions
     /// <summary>
     /// Sets the startup-migration defaults of every context (<see cref="DatabaseMigrationOptions"/>). Values in
     /// configuration under <c>Database:Migrations</c> override these. A value set for a context
-    /// (<see cref="MigrationOptions"/>) wins over both. Call it before or after the contexts are registered.
+    /// (<see cref="ContextMigrationOptions"/>) wins over both. Call it before or after the contexts are registered.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configure">Sets the defaults.</param>
@@ -225,7 +180,7 @@ public static class DatabaseServiceCollectionExtensions
     [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
     internal static IServiceCollection AddStartupMigration<[DynamicallyAccessedMembers(DbContextMembers.Required)] TContext>(
         this IServiceCollection services,
-        MigrationOptions migrationOptions) where TContext : DbContext
+        ContextMigrationOptions migrationOptions) where TContext : DbContext
     {
         // An explicit AutoMigrate = false wins over any global value, so it is final here and nothing is registered.
         if (migrationOptions.ExplicitAutoMigrate is not false)
@@ -250,7 +205,7 @@ public static class DatabaseServiceCollectionExtensions
         // Explicit per-context values; read back at runtime, after every registration (the last explicit one wins).
         if (mode is not null || autoMigrate is not null)
         {
-            services.Configure<MigrationOptions>(MigrationGate<TContext>.OptionsName, options =>
+            services.Configure<ContextMigrationOptions>(MigrationGate<TContext>.OptionsName, options =>
             {
                 if (mode is { } explicitMode)
                     options.Mode = explicitMode;
@@ -298,7 +253,7 @@ public static class DatabaseServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<DatabaseMigrationOptions>, DatabaseMigrationConfiguration>(
             serviceProvider => new DatabaseMigrationConfiguration(serviceProvider.GetService<IConfiguration>())));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<DatabaseMigrationOptions>, DatabaseMigrationOptionsValidator>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<MigrationOptions>, MigrationOptionsValidator>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<ContextMigrationOptions>, MigrationOptionsValidator>());
     }
 
     private static void AddMigrationGateServices<TContext>(this IServiceCollection services) where TContext : DbContext

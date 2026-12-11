@@ -24,17 +24,17 @@ internal sealed class DatabaseMigrationOptionsValidator : IValidateOptions<Datab
 }
 
 /// <summary>
-/// Validates the per-context <see cref="MigrationOptions"/>: <see cref="MigrationOptions.Mode"/>, when set, must be a
-/// <see cref="MigrationMode"/> member. See <see cref="DatabaseMigrationOptionsValidator"/>.
+/// Validates the per-context <see cref="ContextMigrationOptions"/>: <see cref="ContextMigrationOptions.Mode"/>, when
+/// set, must be a <see cref="MigrationMode"/> member. See <see cref="DatabaseMigrationOptionsValidator"/>.
 /// </summary>
-internal sealed class MigrationOptionsValidator : IValidateOptions<MigrationOptions>
+internal sealed class MigrationOptionsValidator : IValidateOptions<ContextMigrationOptions>
 {
-    public ValidateOptionsResult Validate(string? name, MigrationOptions options)
+    public ValidateOptionsResult Validate(string? name, ContextMigrationOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
 
         return options.Mode is { } mode
-            ? MigrationModeRule.Validate($"{nameof(MigrationOptions)}.{nameof(MigrationOptions.Mode)} of {name}", mode)
+            ? MigrationModeRule.Validate($"{nameof(ContextMigrationOptions)}.{nameof(ContextMigrationOptions.Mode)} of {name}", mode)
             : ValidateOptionsResult.Success;
     }
 }
