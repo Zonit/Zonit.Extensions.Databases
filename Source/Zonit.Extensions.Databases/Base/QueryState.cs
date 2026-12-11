@@ -60,6 +60,12 @@ internal sealed class ExtensionInfo
     /// The path from the queried entity to the related entities, or <see langword="null"/> for the entity itself.
     /// </summary>
     public LambdaExpression? Navigation { get; init; }
+
+    /// <summary>
+    /// <see cref="Navigation"/> parsed, set by the first read: a query read again, or several queries built from one
+    /// base, parse it once. Two reads at once may both parse it, with the same result.
+    /// </summary>
+    internal EntityFrameworkCore.NavigationPath? ParsedNavigation { get; set; }
 }
 
 /// <summary>

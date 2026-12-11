@@ -510,7 +510,7 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
     /// <summary>
     /// Loads the <c>.Extension(...)</c> properties of the rows a read returned, and of the related entities their
-    /// included navigations hold: for each extension, one DI scope and one
+    /// included navigations hold: one DI scope for the read, and for each extension one
     /// <see cref="IDatabaseExtension.InitializeManyAsync"/> call with the distinct ids of the objects whose property is
     /// still null. The provider is resolved and the navigation checked even when there are no rows, so a mistake fails
     /// every time.
@@ -525,6 +525,9 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     /// </exception>
     private async Task ApplyExtensionsAsync(IReadOnlyList<TEntity> entities, IModel model, CancellationToken cancellationToken)
     {
+        var scope = ServiceProvider.CreateAsyncScope();
+        await using var _ = scope.ConfigureAwait(false);
+
         foreach (var extension in State.Extensions)
         {
             var target = ExtensionTarget.For(extension.Property, extension.TargetType);
@@ -532,12 +535,11 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
             IReadOnlyList<object> objects = entities;
             if (extension.Navigation is not null)
             {
-                var path = NavigationPath.Parse(extension.Navigation, extension.TargetType);
+                var path = extension.ParsedNavigation ??= NavigationPath.Parse(extension.Navigation, extension.TargetType);
                 path.EnsureLoaded(State.Includes, model, extension);
                 objects = path.Follow(entities);
             }
 
-            await using var scope = ServiceProvider.CreateAsyncScope();
             var provider = target.ResolveProvider(scope.ServiceProvider);
 
             List<(object Target, Guid Id)>? pending = null;
@@ -639,8 +641,7 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     {
         var entities = await ToListAsync(cancellationToken);
 
-        // A custom IMappingService may still return null for an empty input, as its 1.1.x contract allowed.
-        // ?? []: a mapping service compiled against the 1.1.x contract may still return null.
+        // ?? []: a mapping service compiled against the 1.1.x contract may still return null for an empty input.
         return MappingService.MapList<TDto>(entities) ?? [];
     }
 

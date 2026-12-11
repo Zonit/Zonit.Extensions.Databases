@@ -57,6 +57,22 @@ public class ExtensionLoadingTests
     }
 
     [Fact]
+    public async Task Extension_SeveralExtensions_ShareOneScopePerRead()
+    {
+        var created = 0;
+        var tickets = Repository(services => services.AddScoped<IDatabaseExtension<Person>>(_ =>
+        {
+            Interlocked.Increment(ref created);
+            return new SinglePersonExtension();
+        }));
+
+        await tickets.Extension(t => t.Assignee).Extension(t => t.Assignee).ToListAsync();
+
+        // Both resolve the scoped provider in the read's one scope.
+        Assert.Equal(1, created);
+    }
+
+    [Fact]
     public async Task Extension_RegisteredWithAddDatabaseExtension_IsUsed()
     {
         var tickets = Repository(services => services.AddDatabaseExtension<Person, SinglePersonExtension>());

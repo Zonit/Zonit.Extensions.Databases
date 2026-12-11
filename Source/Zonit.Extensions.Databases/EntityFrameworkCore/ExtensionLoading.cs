@@ -43,7 +43,6 @@ internal sealed class ExtensionTarget
 
     public PropertyInfo Property { get; }
 
-
     public PropertyInfo ForeignKey { get; }
 
     /// <summary>
@@ -107,8 +106,6 @@ internal sealed class ExtensionTarget
 [RequiresUnreferencedCode("Extension loading reads the entity's properties by reflection.")]
 internal sealed class NavigationPath
 {
-    private static readonly ConcurrentDictionary<string, NavigationPath> Cache = new();
-
     private readonly LambdaExpression _expression;
 
     private NavigationPath(LambdaExpression expression, IReadOnlyList<PropertyInfo> steps)
@@ -124,18 +121,20 @@ internal sealed class NavigationPath
 
     /// <exception cref="InvalidOperationException">The expression is not a path of properties, or it does not lead to
     /// <paramref name="targetType"/>.</exception>
+    /// <remarks>
+    /// Not cached by text: a key built from the expression (<c>ToString()</c>) cost more than the walk over its member
+    /// accesses. The query parses each <c>.Extension(...)</c> once (<see cref="ExtensionInfo.ParsedNavigation"/>).
+    /// </remarks>
     public static NavigationPath Parse(LambdaExpression navigation, Type targetType)
-        => Cache.GetOrAdd($"{navigation.Parameters[0].Type.FullName}|{navigation}|{targetType.FullName}", static (_, args) =>
-        {
-            var (navigation, targetType) = args;
-            var steps = new List<PropertyInfo>();
-            Collect(navigation.Body, navigation.Parameters[0], steps, navigation);
+    {
+        var steps = new List<PropertyInfo>();
+        Collect(navigation.Body, navigation.Parameters[0], steps, navigation);
 
-            if (steps.Count == 0 || !targetType.IsAssignableFrom(ElementType(steps[^1].PropertyType)))
-                throw NotAPath(navigation);
+        if (steps.Count == 0 || !targetType.IsAssignableFrom(ElementType(steps[^1].PropertyType)))
+            throw NotAPath(navigation);
 
-            return new NavigationPath(navigation, steps);
-        }, (navigation, targetType));
+        return new NavigationPath(navigation, steps);
+    }
 
     /// <summary>
     /// The related objects the rows hold at the end of the path: collections are flattened, nulls skipped.
