@@ -221,11 +221,9 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
                 return query.AsSplitQuery();
         }
 
-        // The context's own UseQuerySplittingBehavior applies (a per-query AsSplitQuery would override it).
-        if (HasConfiguredSplittingBehavior(context))
-            return query;
-
-        return LoadsCollection(projection) ? query.AsSplitQuery() : query;
+        // Most queries load no collection: decide that from the expression before looking at the context options. The
+        // context's own UseQuerySplittingBehavior applies (a per-query AsSplitQuery would override it).
+        return LoadsCollection(projection) && !HasConfiguredSplittingBehavior(context) ? query.AsSplitQuery() : query;
     }
 
     /// <summary>
