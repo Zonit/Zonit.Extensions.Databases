@@ -17,6 +17,8 @@ internal sealed class AppDbContext(DbContextOptions<AppDbContext> options)
 
 Same repository members, queries, pages, migrations and health check as SQL Server. The second delegate configures
 Npgsql (`npgsql => npgsql.EnableRetryOnFailure()`), the third the whole `DbContextOptionsBuilder`.
+`AddDbContextPostgreSql<TContext>()` registers only the context factory (same connection settings, with the migration
+gate), for a context used without the repositories and without a startup migration.
 
 ## Configuration (`PostgreSqlDatabaseOptions`, section `Database`)
 

@@ -109,6 +109,21 @@ public class DatabaseOptionsRegistrationTests
     }
 
     [Fact]
+    public void AddDbContextSqlServer_Alone_ConnectsWithTheDatabaseSection()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(Configuration(("Database:Server", "db.local"), ("Database:Name", "Shop")));
+        services.AddDbContextSqlServer<BlogDbContext>();
+
+        using var provider = services.BuildServiceProvider();
+        using var context = provider.GetRequiredService<IDbContextFactory<BlogDbContext>>().CreateDbContext();
+        var connection = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(context.Database.GetConnectionString());
+
+        Assert.Equal(("db.local", "Shop"), (connection.DataSource, connection.InitialCatalog));
+        Assert.Null(provider.GetService<Zonit.Extensions.Databases.SqlServer.RepositoryContext<BlogDbContext>>());
+    }
+
+    [Fact]
     public void AddDbSqlServer_LeavesEfCommandLoggingToTheApplication()
     {
         var services = new ServiceCollection();

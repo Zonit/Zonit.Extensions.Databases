@@ -100,7 +100,6 @@ public static class SqlServerServiceCollectionExtensions
         var migrationOptions = new ContextMigrationOptions();
         configureMigration(migrationOptions);
 
-        services.AddDbOptionsSqlServer();
         services.AddDbContextSqlServer<TContext>(configureSqlServer, configureContext);
         services.AddStartupMigration<TContext>(migrationOptions);
         services.AddScoped<RepositoryContext<TContext>>();
@@ -139,9 +138,10 @@ public static class SqlServerServiceCollectionExtensions
 
     /// <summary>
     /// Registers an <see cref="IDbContextFactory{TContext}"/> for SQL Server, configured from
-    /// <see cref="SqlServerDatabaseOptions"/>. Its options include the <see cref="MigrationMode.Gated"/> wait
-    /// (<see cref="MigrationGateExtensions.AddMigrationGate{TContext}"/>), which never waits unless the context has a
-    /// gated startup migration.
+    /// <see cref="SqlServerDatabaseOptions"/> (the <c>Database</c> section, bound here too): what
+    /// <c>AddDbSqlServer</c> registers without <c>RepositoryContext</c> and the startup migration. Its options include
+    /// the <see cref="MigrationMode.Gated"/> wait (<see cref="MigrationGateExtensions.AddMigrationGate{TContext}"/>),
+    /// which never waits unless the context has a gated startup migration.
     /// </summary>
     /// <typeparam name="TContext">The DbContext type.</typeparam>
     /// <param name="services">The service collection.</param>
@@ -213,13 +213,15 @@ public static class SqlServerServiceCollectionExtensions
         this IServiceCollection services,
         Action<SqlServerDbContextOptionsBuilder>? configureSqlServer,
         Action<IServiceProvider, DbContextOptionsBuilder>? configureContext) where TContext : DbContext
-        => services.AddDbContextFactoryCore<TContext, SqlServerDatabaseOptions>(
-            (databaseOptions, options) => options.UseSqlServer(databaseOptions.ToSqlServerConnectionString(), sql =>
-            {
-                if (databaseOptions.CompatibilityLevel is { } compatibilityLevel)
-                    sql.UseCompatibilityLevel(compatibilityLevel);
+        => services
+            .AddDbOptionsSqlServer()
+            .AddDbContextFactoryCore<TContext, SqlServerDatabaseOptions>(
+                (databaseOptions, options) => options.UseSqlServer(databaseOptions.ToSqlServerConnectionString(), sql =>
+                {
+                    if (databaseOptions.CompatibilityLevel is { } compatibilityLevel)
+                        sql.UseCompatibilityLevel(compatibilityLevel);
 
-                configureSqlServer?.Invoke(sql);
-            }),
-            configureContext);
+                    configureSqlServer?.Invoke(sql);
+                }),
+                configureContext);
 }

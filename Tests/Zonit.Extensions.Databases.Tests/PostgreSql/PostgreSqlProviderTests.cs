@@ -259,6 +259,20 @@ public sealed class PostgreSqlProviderTests
         Assert.Throws<NotSupportedException>(() => query.WhereFullText(a => a.Body, "cats", "english"));
     }
 
+    [Fact]
+    public void AddDbContextPostgreSql_Alone_ConnectsWithTheDatabaseSection()
+    {
+        var services = Services(new() { ["Database:Server"] = "db.local", ["Database:Name"] = "Shop" });
+        services.AddDbContextPostgreSql<ArticleContext>();
+        using var provider = services.BuildServiceProvider();
+
+        using var context = provider.GetRequiredService<IDbContextFactory<ArticleContext>>().CreateDbContext();
+        var connection = new NpgsqlConnectionStringBuilder(context.Database.GetConnectionString());
+
+        Assert.Equal(("db.local", "Shop"), (connection.Host, connection.Database));
+        Assert.Null(provider.GetService<RepositoryContext<ArticleContext>>());
+    }
+
     // === Helpers ===
 
     private static ServiceCollection Services(Dictionary<string, string?> configuration)

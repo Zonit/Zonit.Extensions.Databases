@@ -98,7 +98,6 @@ public static class PostgreSqlServiceCollectionExtensions
         var migrationOptions = new ContextMigrationOptions();
         configureMigration(migrationOptions);
 
-        services.AddDbOptionsPostgreSql();
         services.AddDbContextPostgreSql<TContext>(configurePostgreSql, configureContext);
         services.AddStartupMigration<TContext>(migrationOptions);
         services.AddScoped<RepositoryContext<TContext>>();
@@ -126,7 +125,9 @@ public static class PostgreSqlServiceCollectionExtensions
 
     /// <summary>
     /// Registers an <see cref="IDbContextFactory{TContext}"/> for PostgreSQL, configured from
-    /// <see cref="PostgreSqlDatabaseOptions"/>. Its options include the <see cref="MigrationMode.Gated"/> wait
+    /// <see cref="PostgreSqlDatabaseOptions"/> (the <c>Database</c> section, bound here too): what
+    /// <c>AddDbPostgreSql</c> registers without <c>RepositoryContext</c> and the startup migration. Its options include
+    /// the <see cref="MigrationMode.Gated"/> wait
     /// (<see cref="MigrationGateExtensions.AddMigrationGate{TContext}"/>), which never waits unless the context has a
     /// gated startup migration.
     /// </summary>
@@ -191,9 +192,11 @@ public static class PostgreSqlServiceCollectionExtensions
         this IServiceCollection services,
         Action<NpgsqlDbContextOptionsBuilder>? configurePostgreSql,
         Action<IServiceProvider, DbContextOptionsBuilder>? configureContext) where TContext : DbContext
-        => services.AddDbContextFactoryCore<TContext, PostgreSqlDatabaseOptions>(
-            (databaseOptions, options) => options
-                .UseNpgsql(databaseOptions.ToPostgreSqlConnectionString(), configurePostgreSql)
-                .UseZonitFullTextConfiguration(databaseOptions.FullTextConfiguration),
-            configureContext);
+        => services
+            .AddDbOptionsPostgreSql()
+            .AddDbContextFactoryCore<TContext, PostgreSqlDatabaseOptions>(
+                (databaseOptions, options) => options
+                    .UseNpgsql(databaseOptions.ToPostgreSqlConnectionString(), configurePostgreSql)
+                    .UseZonitFullTextConfiguration(databaseOptions.FullTextConfiguration),
+                configureContext);
 }
