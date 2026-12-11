@@ -41,7 +41,13 @@ public sealed class PaginationTests : IDisposable
                 Group = (i - 1) / 4,
                 Remarks = i <= 3 ? [new Remark { Text = $"r{i}a" }, new Remark { Text = $"r{i}b" }] : [],
             }));
+            db.Tags.AddRange(Enumerable.Range(1, 5).Select(i => new Tag { EntryId = i, Name = $"t{i}" }));
             db.SaveChanges();
+
+            // A keyless entity is not created by EnsureCreated: it maps to a view.
+            db.Database.ExecuteSqlRaw("CREATE TABLE \"Readings\" (\"Sensor\" TEXT NOT NULL, \"Value\" INTEGER NOT NULL)");
+            for (var i = 1; i <= 5; i++)
+                db.Database.ExecuteSql($"INSERT INTO \"Readings\" (\"Sensor\", \"Value\") VALUES ({$"s{i}"}, {i})");
         }
 
         _entries = new Repository<Entry>(factory, _services);
@@ -216,6 +222,83 @@ public sealed class PaginationTests : IDisposable
         Assert.Equal((3, 10, 25, 3, true, false), Shape(last));
     }
 
+    // === Keys first ===
+
+    [Fact]
+    public async Task APageThatSkipsRows_IsReadKeysFirst_WithTheOrderingRepeatedOutside()
+    {
+        await _entries.OrderBy(e => e.Name).ToPageAsync(1, 6);
+        Assert.DoesNotContain(" IN (", _log.Commands[^1], StringComparison.Ordinal);
+
+        // Page 2 of 5 skips 6 rows from the start: the subquery selects the page's keys, the outer query its rows.
+        var second = await _entries.OrderBy(e => e.Name).ToPageAsync(2, 6);
+        var sql = OneLine(_log.Commands[^1]);
+
+        Assert.Equal(Names(7, 12), second.Items.Select(e => e.Name));
+        Assert.Contains(
+            "\"e\".\"Id\" IN ( SELECT \"e0\".\"Id\" FROM \"Entries\" AS \"e0\" WHERE \"e0\".\"DeletedAt\" IS NULL "
+            + "ORDER BY \"e0\".\"Name\", \"e0\".\"Id\" LIMIT @Take OFFSET @Skip )",
+            sql,
+            StringComparison.Ordinal);
+        Assert.EndsWith(") ORDER BY \"e\".\"Name\", \"e\".\"Id\"", sql, StringComparison.Ordinal);
+
+        // Page 4 of 5 is read from the end, keys first too.
+        var fourth = await _entries.OrderBy(e => e.Name).ToPageAsync(4, 6);
+        Assert.Equal(Names(19, 24), fourth.Items.Select(e => e.Name));
+        Assert.Contains(" IN (", _log.Commands[^1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task KeysFirstPages_SendOneStatement_WhateverTheSkipAndTake()
+    {
+        // Skip 3 Take 3, then Skip 6 Take 3: equal values must not change the statement.
+        await _entries.OrderBy(e => e.Name).ToPageAsync(2, 3);
+        var second = _log.Commands[^1];
+        await _entries.OrderBy(e => e.Name).ToPageAsync(3, 3);
+
+        Assert.Equal(second, _log.Commands[^1]);
+    }
+
+    [Fact]
+    public async Task KeysFirst_KeepsTheIncludes_TheProjection_AndTheSoftDeleteBehavior()
+    {
+        // Rows 21-24 by Name descending: e05, e04, e03, e02, read from the end skipping e01.
+        var included = await _entries.Include(e => e.Remarks).OrderByDescending(e => e.Name).ToPageAsync(6, 4);
+        Assert.Equal([0, 0, 2, 2], included.Items.Select(e => e.Remarks.Count));
+        Assert.Contains(" IN (", _log.Commands[^1], StringComparison.Ordinal);
+
+        var projected = await _entries.OrderByDescending(e => e.Name).ToPageAsync(e => new { e.Name, Remarks = e.Remarks.Count }, 6, 4);
+        Assert.Equal([("e05", 0), ("e04", 0), ("e03", 2), ("e02", 2)], projected.Items.Select(x => (x.Name, x.Remarks)));
+
+        await using (var db = await _services.GetRequiredService<IDbContextFactory<PageContext>>().CreateDbContextAsync())
+        {
+            await db.Entries.Where(e => e.Id == 2 || e.Id == 4 || e.Id == 9).ExecuteUpdateAsync(s => s.SetProperty(e => e.DeletedAt, DateTimeOffset.UtcNow));
+        }
+
+        var deleted = await _entries.AsQuery().OnlyDeleted().OrderBy(e => e.Id).ToPageAsync(2, 1);
+        Assert.Equal([4], deleted.Items.Select(e => e.Id));
+        Assert.Contains(" IN (", _log.Commands[^1], StringComparison.Ordinal);
+
+        var withDeleted = await _entries.AsQuery().WithDeleted().Where(e => e.Id <= 10).OrderBy(e => e.Id).ToPageAsync(2, 4);
+        Assert.Equal([5, 6, 7, 8], withDeleted.Items.Select(e => e.Id));
+    }
+
+    [Fact]
+    public async Task CompositeKeys_AndKeylessEntities_SkipWithOffset()
+    {
+        var factory = _services.GetRequiredService<IDbContextFactory<PageContext>>();
+
+        var tags = await new Repository<Tag>(factory, _services).OrderBy(t => t.Name).ToPageAsync(2, 2);
+        Assert.Equal(["t3", "t4"], tags.Items.Select(t => t.Name));
+        Assert.DoesNotContain(" IN (", _log.Commands[^1], StringComparison.Ordinal);
+        Assert.Contains("OFFSET", _log.Commands[^1], StringComparison.Ordinal);
+
+        var readings = await new Repository<Reading>(factory, _services).OrderBy(r => r.Value).ToPageAsync(2, 2);
+        Assert.Equal([3, 4], readings.Items.Select(r => r.Value));
+        Assert.DoesNotContain(" IN (", _log.Commands[^1], StringComparison.Ordinal);
+        Assert.Contains("OFFSET", _log.Commands[^1], StringComparison.Ordinal);
+    }
+
     // === Page<T> ===
 
     [Fact]
@@ -239,6 +322,8 @@ public sealed class PaginationTests : IDisposable
     private static (int Number, int Size, int TotalCount, int PageCount, bool HasPrevious, bool HasNext) Shape<T>(Page<T> page)
         => (page.Number, page.Size, page.TotalCount, page.PageCount, page.HasPrevious, page.HasNext);
 
+    private static string OneLine(string sql) => string.Join(' ', sql.Split((char[])[' ', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
+
     private static string[] Names(int from, int to) => [.. Enumerable.Range(from, to - from + 1).Select(i => $"e{i:00}")];
 
     public sealed class Entry : ISoftDeletable
@@ -257,13 +342,29 @@ public sealed class PaginationTests : IDisposable
         public string Text { get; set; } = "";
     }
 
+    public sealed class Tag
+    {
+        public int EntryId { get; set; }
+        public string Name { get; set; } = "";
+    }
+
+    public sealed class Reading
+    {
+        public string Sensor { get; set; } = "";
+        public int Value { get; set; }
+    }
+
     public sealed class PageContext(DbContextOptions<PageContext> options) : DatabaseContextBase<PageContext>(options)
     {
         public DbSet<Entry> Entries => Set<Entry>();
 
+        public DbSet<Tag> Tags => Set<Tag>();
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.Entity<Entry>().Property(e => e.Id).ValueGeneratedNever();
+            modelBuilder.Entity<Tag>().HasKey(t => new { t.EntryId, t.Name });
+            modelBuilder.Entity<Reading>().HasNoKey().ToView("Readings");
             base.OnModelCreating(modelBuilder);
         }
     }

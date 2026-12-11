@@ -744,7 +744,8 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     /// Reads page <paramref name="pageNumber"/>, or the last page when it is <see langword="null"/>: a <c>COUNT</c> of
     /// the rows the query selects, then the page's rows on the same context, ordered by the query's orderings and
     /// then the primary key. A page nearer the end than the start is read with every ordering reversed, skipping the
-    /// rows after it, and reversed back in memory: the database skips fewer rows.
+    /// rows after it, and reversed back in memory: the database skips fewer rows. A page that skips rows is read keys
+    /// first (<see cref="BuildPageQuery"/>).
     /// </summary>
     private Task<Page<TResult>> ReadPageAsync<TResult>(
         int? pageNumber,
@@ -783,19 +784,85 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
             var orderings = WithKeyTieBreaker(State.Orderings, context);
             var skip = reverse ? offsetFromEnd : offset;
-            var pageQuery = (DatabaseQueryBuilder<TEntity>)CreateWithState(State with
-            {
-                Orderings = reverse ? Reversed(orderings) : orderings,
-                Skip = skip == 0 ? null : skip,
-                Take = count,
-            });
 
-            var items = await fetch(pageQuery.BuildQuery(context, projection), ct).ConfigureAwait(false);
+            var items = await fetch(
+                BuildPageQuery(context, reverse ? Reversed(orderings) : orderings, skip, count, projection),
+                ct).ConfigureAwait(false);
             if (reverse)
                 items.Reverse();
 
             return new Page<TResult>(items, number, pageSize, totalCount);
         }, cancellationToken);
+    }
+
+    /// <summary>
+    /// The query of one page: <paramref name="count"/> rows after skipping <paramref name="skip"/> in the order of
+    /// <paramref name="orderings"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// When rows are skipped and the entity has a single-column primary key, the page is read keys first:
+    /// <c>WHERE Id IN (SELECT Id … ORDER BY … OFFSET @skip FETCH NEXT @count)</c>, then the orderings again outside.
+    /// The subquery holds the filter, the soft-delete condition, the ordering and the paging, and reads only those
+    /// columns and the key, so an index on them can answer it without looking up the rows it skips; the outer query
+    /// loads the page's rows with the includes and the projection. Skip and Take are read from a
+    /// <see cref="PageWindow"/>, which EF Core sends as parameters (it inlines the constants of a subquery's Skip and
+    /// Take, which would compile a query and a plan per page number), so one plan serves every page.
+    /// </para>
+    /// <para>
+    /// A page that skips nothing (the first, or the last read from the end) gains nothing from it, and an entity
+    /// without a key, or with a composite one, has no single column to select: those are read with OFFSET on the
+    /// query itself.
+    /// </para>
+    /// </remarks>
+    private IQueryable<TEntity> BuildPageQuery(
+        DbContext context,
+        List<OrderingInfo> orderings,
+        int skip,
+        int count,
+        LambdaExpression? projection)
+    {
+        var page = State with { Orderings = orderings, Skip = skip == 0 ? null : skip, Take = count };
+        var key = context.Model.FindEntityType(typeof(TEntity))?.FindPrimaryKey();
+
+        if (skip == 0 || key is not { Properties: [var keyProperty] })
+            return ((DatabaseQueryBuilder<TEntity>)CreateWithState(page)).BuildQuery(context, projection);
+
+        // The keys of the page: the rows the read selects (filter, soft delete, ordering), then the page of them, key
+        // column only.
+        var rows = ((DatabaseQueryBuilder<TEntity>)CreateWithState(page with { Skip = null, Take = null }))
+            .BuildBulkQuery(ApplySoftDelete(context.Set<TEntity>()), context)
+            .Expression;
+
+        var window = Expression.Constant(new PageWindow(skip, count));
+        rows = Expression.Call(typeof(Queryable), nameof(Queryable.Skip), [typeof(TEntity)], rows,
+            Expression.Property(window, nameof(PageWindow.Skip)));
+        rows = Expression.Call(typeof(Queryable), nameof(Queryable.Take), [typeof(TEntity)], rows,
+            Expression.Property(window, nameof(PageWindow.Take)));
+
+        var inner = Expression.Parameter(typeof(TEntity), "e");
+        var keys = Expression.Call(
+            typeof(Queryable),
+            nameof(Queryable.Select),
+            [typeof(TEntity), keyProperty.ClrType],
+            rows,
+            Expression.Quote(Expression.Lambda(KeyAccess(inner, keyProperty), inner)));
+
+        var outer = Expression.Parameter(typeof(TEntity), "e");
+        var inPage = Expression.Lambda<Func<TEntity, bool>>(
+            Expression.Call(typeof(Queryable), nameof(Queryable.Contains), [keyProperty.ClrType], keys, KeyAccess(outer, keyProperty)),
+            outer);
+
+        // The rows of those keys, in the page's order, with the includes and the projection. The filter is already in
+        // the subquery; the soft-delete behavior stays the same, so both parts see the same rows.
+        return ((DatabaseQueryBuilder<TEntity>)CreateWithState(State with
+        {
+            Filter = inPage,
+            FullTextFilters = [],
+            Orderings = orderings,
+            Skip = null,
+            Take = null,
+        })).BuildQuery(context, projection);
     }
 
     /// <summary>
@@ -829,12 +896,23 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     private static (string Name, LambdaExpression Selector) KeySelector(IProperty property)
     {
         var parameter = Expression.Parameter(typeof(TEntity), "e");
-        Expression body = property.PropertyInfo is { } propertyInfo
-            ? Expression.Property(parameter, propertyInfo)
-            : Expression.Call(typeof(EF), nameof(EF.Property), [property.ClrType], parameter, Expression.Constant(property.Name));
-
-        return (property.Name, Expression.Lambda(body, parameter));
+        return (property.Name, Expression.Lambda(KeyAccess(parameter, property), parameter));
     }
+
+    /// <summary>
+    /// The skip and take of a keys-first page. EF Core turns a property of a constant into a parameter named after the
+    /// property, like a captured variable; two <c>EF.Parameter(6)</c> calls would instead share one parameter when
+    /// the values are equal, which is another query shape to compile.
+    /// </summary>
+    private sealed record PageWindow(int Skip, int Take);
+
+    /// <summary>
+    /// <c>e.Key</c>, or <c>EF.Property&lt;T&gt;(e, "Key")</c> for a shadow or field-only key property.
+    /// </summary>
+    private static Expression KeyAccess(ParameterExpression entity, IProperty property)
+        => property.PropertyInfo is { } propertyInfo
+            ? Expression.Property(entity, propertyInfo)
+            : Expression.Call(typeof(EF), nameof(EF.Property), [property.ClrType], entity, Expression.Constant(property.Name));
 
     private static bool SortsBy(LambdaExpression ordering, string propertyName)
     {

@@ -22,6 +22,10 @@ description: "Release notes of the 11.0 line: what each preview added or changed
 - Faster reads: `IMappingService` is resolved once per repository, `.Extension(navigation, ...)` paths are parsed once
   per query and the extensions of a read share one DI scope, the `OnlyDeleted()` predicate and the page tie-breaker
   are built once, and a query without collections skips the splitting lookup.
+- Pages that skip rows are read keys first: a subquery selects the page's primary keys (`OFFSET @Skip`/`FETCH @Take`
+  from the nearer end) and the outer query loads those rows with the includes and the projection. The middle page of
+  500,000 filtered rows (SQL Server LocalDB, covering index) went from about 450 ms to 70 ms, the count included.
+  Entities without a single-column key are paged as before.
 - API (see upgrading.md): `RestoreAsync` is a `SoftDeleteExtensions` extension for `ISoftDeletable` entities;
   `IMappingService.MapList` returns a non-null list; `MigrationOptions` is `ContextMigrationOptions`; the SQL Server
   `ServiceCollectionExtensions` is `SqlServerServiceCollectionExtensions`; `DatabaseException` has one constructor;

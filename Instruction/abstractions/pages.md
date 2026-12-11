@@ -31,8 +31,9 @@ Page<PostDto> dtos  = await posts.OrderBy(p => p.Created).ToPageAsync<PostDto>(1
 - Show the newest rows by default with `ToLastPageAsync`; reverse `Items` in the view for newest-first.
 - A page past the end returns no rows with correct counts. A page number or size below 1 throws
   `ArgumentOutOfRangeException`.
-- Do not page with `Skip`/`Take` + `CountAsync`: `ToPageAsync` does both on one context and reads late pages in
-  reverse order, so the last page costs as little as the first.
+- Do not page with `Skip`/`Take` + `CountAsync`: `ToPageAsync` does both on one context, reads late pages in reverse
+  order, so the last page costs as little as the first, and selects a page's keys before its rows, so a middle page
+  of a large table does not read the rows it skips.
 - Infinite scroll over a very large table (keyset: `WHERE (Created, Id) > (@lastCreated, @lastId)`) is a repository
   method over `CreateContextAsync()`.
 
@@ -74,10 +75,13 @@ Page<PostDto> dtos  = await posts.OrderBy(p => p.Created).ToPageAsync<PostDto>(1
 
 ## Cost and the index to add
 
-Each page read is two statements: a `COUNT` over the filter, then the page (`OFFSET`/`FETCH` from whichever end is
-nearer). Both use the same `WHERE`: your filter, the soft-delete filter (`DeletedAt IS NULL`) and full-text
+Each page read is two statements: a `COUNT` over the filter, then the page. A page that skips rows is read keys first:
+a subquery takes the page's primary keys with `OFFSET`/`FETCH` from whichever end is nearer, and the outer query loads
+those rows (`WHERE Id IN (…)`) with the includes and the projection; the first and last pages skip nothing and are read
+directly. An entity without a single-column primary key is paged with `OFFSET`/`FETCH` on the query itself. The
+count and the subquery use the same `WHERE`: your filter, the soft-delete filter (`DeletedAt IS NULL`) and full-text
 conditions. Without an index both scan the table. Add one index whose key is the equality filter columns, then the
-order columns, then the primary key:
+order columns, then the primary key; the subquery then reads only that index:
 
 ```csharp
 modelBuilder.Entity<Post>()

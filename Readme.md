@@ -237,7 +237,9 @@ var dtos = await repo.OrderBy(x => x.Created).ToPageAsync<BlogDto>(1, 20);      
   add pages; existing page numbers keep their rows.
 - **Two statements**: a `COUNT` and the page. A page past the end has no rows and the right counts, without the second
   statement. A page nearer the end than the start is read in the reverse order from the end, which skips fewer rows,
-  so the last pages of a large table cost as little as the first.
+  so the last pages of a large table cost as little as the first. A page that skips rows selects its keys first
+  (`WHERE Id IN (SELECT Id … OFFSET @Skip … FETCH @Take)`), so an index on the filter and order columns skips rows
+  without reading them; an entity without a single-column key is skipped with `OFFSET` on the query itself.
 - **Not one snapshot**: a row added or deleted between the two statements can move a row across a page boundary. When
   that matters, read the page in a repository method inside a transaction with snapshot isolation.
 - `Where`, `Include`, `WithDeleted`/`OnlyDeleted`, the soft-delete filter and full-text conditions apply to both the
