@@ -113,7 +113,7 @@ public static class DatabaseServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <returns>The service collection for chaining.</returns>
     [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
-    public static IServiceCollection AddDbMigration<TContext>(this IServiceCollection services) where TContext : DbContext
+    public static IServiceCollection AddDbMigration<[DynamicallyAccessedMembers(DbContextMembers.Required)] TContext>(this IServiceCollection services) where TContext : DbContext
         => services.AddDbMigrationCore<TContext>(mode: null, autoMigrate: null);
 
     /// <summary>
@@ -128,7 +128,7 @@ public static class DatabaseServiceCollectionExtensions
     /// <param name="mode">How the migrations of this context are applied.</param>
     /// <returns>The service collection for chaining.</returns>
     [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
-    public static IServiceCollection AddDbMigration<TContext>(
+    public static IServiceCollection AddDbMigration<[DynamicallyAccessedMembers(DbContextMembers.Required)] TContext>(
         this IServiceCollection services,
         MigrationMode mode) where TContext : DbContext
         => services.AddDbMigrationCore<TContext>(mode, autoMigrate: null);
@@ -226,7 +226,7 @@ public static class DatabaseServiceCollectionExtensions
     /// <paramref name="migrationOptions"/> sets <c>AutoMigrate = false</c>.
     /// </summary>
     [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
-    internal static IServiceCollection AddStartupMigration<TContext>(
+    internal static IServiceCollection AddStartupMigration<[DynamicallyAccessedMembers(DbContextMembers.Required)] TContext>(
         this IServiceCollection services,
         MigrationOptions migrationOptions) where TContext : DbContext
     {
@@ -240,7 +240,7 @@ public static class DatabaseServiceCollectionExtensions
     }
 
     [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
-    private static IServiceCollection AddDbMigrationCore<TContext>(
+    private static IServiceCollection AddDbMigrationCore<[DynamicallyAccessedMembers(DbContextMembers.Required)] TContext>(
         this IServiceCollection services,
         MigrationMode? mode,
         bool? autoMigrate) where TContext : DbContext
@@ -267,6 +267,8 @@ public static class DatabaseServiceCollectionExtensions
             return services;
 
         services.AddSingleton(new MigrationRegistration<TContext>(
+            static (serviceProvider, cancellationToken)
+                => serviceProvider.GetRequiredService<IDbContextFactory<TContext>>().CreateDbContextAsync(cancellationToken),
             DatabaseMigrator<TContext>.GetPendingMigrationsAsync,
             DatabaseMigrator<TContext>.MigrateAsync));
         services.TryAddSingleton<MigrationRunner<TContext>>();

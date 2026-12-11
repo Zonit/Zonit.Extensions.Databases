@@ -28,13 +28,17 @@ internal enum MigrationPlan
 
 /// <summary>
 /// Registered by <c>AddDbMigration</c>: marks <typeparamref name="TContext"/> for startup migrations and
-/// carries the migration routines, so that their dynamic-code requirement stays on the registration method.
+/// carries the migration routines, so that their dynamic-code requirement, and the trimming annotation the context
+/// factory needs, stay on the registration method.
 /// </summary>
 internal sealed class MigrationRegistration<TContext>(
+    Func<IServiceProvider, CancellationToken, Task<TContext>> createContext,
     Func<TContext, CancellationToken, Task<IReadOnlyList<string>>> getPendingMigrations,
     Func<TContext, CancellationToken, Task> migrate)
     where TContext : DbContext
 {
+    public Func<IServiceProvider, CancellationToken, Task<TContext>> CreateContext { get; } = createContext;
+
     public Func<TContext, CancellationToken, Task<IReadOnlyList<string>>> GetPendingMigrations { get; } = getPendingMigrations;
 
     public Func<TContext, CancellationToken, Task> Migrate { get; } = migrate;
@@ -45,11 +49,11 @@ internal sealed class MigrationRegistration<TContext>(
 /// resolved only when the migration starts: resolving the factory earlier, from inside the context options, would be
 /// circular.
 /// </summary>
-internal sealed class MigrationRunner<TContext>(IDbContextFactory<TContext> contextFactory, MigrationRegistration<TContext> registration)
+internal sealed class MigrationRunner<TContext>(IServiceProvider services, MigrationRegistration<TContext> registration)
     where TContext : DbContext
 {
     public Task<TContext> CreateContextAsync(CancellationToken cancellationToken)
-        => contextFactory.CreateDbContextAsync(cancellationToken);
+        => registration.CreateContext(services, cancellationToken);
 
     public Task<IReadOnlyList<string>> GetPendingMigrationsAsync(TContext context, CancellationToken cancellationToken)
         => registration.GetPendingMigrations(context, cancellationToken);

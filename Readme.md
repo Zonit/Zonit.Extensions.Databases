@@ -1014,6 +1014,22 @@ On PostgreSQL, set `builder.UseNpgsql(connectionString)`, and `.UseZonitFullText
 app sets a full-text configuration.
 
 
+## :zap: Trimming and Native AOT
+
+The packages are built with the trimming and AOT analyzers, and the library's own code has no unannotated warning.
+The entry points that need EF Core's dynamic features say so with `[RequiresUnreferencedCode]` and
+`[RequiresDynamicCode]`: `AddDbSqlServer`, `AddDbPostgreSql`, `AddDbMigration`, `AddDatabaseExtension`,
+`DatabaseContextBase` and the repositories. A trimmed or Native AOT app sees those warnings where it calls them;
+`TContext` of `RepositoryContext<TContext>` and `AddDbMigration<TContext>` carries EF Core's own trimming annotation,
+which any concrete context meets.
+
+EF Core decides the rest. Its Native AOT support is experimental, needs queries precompiled from the app's source
+(`dotnet ef dbcontext optimize --precompile-queries --nativeaot`) and still reports trimming and AOT warnings when
+publishing (about 750 distinct ones in a probe that uses both providers). Queries a repository composes at run time
+(`Where`, `OrderBy`, `Include`, pages, DTO mapping) cannot be precompiled, so they do not run in a Native AOT app
+today. Publish apps that use the repositories without Native AOT; `PublishTrimmed` reports the same EF Core warnings.
+
+
 ## :elephant: PostgreSQL
 
 ```csharp
@@ -1189,6 +1205,10 @@ EF Core 11 changes that concern your own code rather than this library (see the
   every term compiled a new query and a new plan.
 - **Pages**: `ToPageAsync` and `ToLastPageAsync` on `IOrderedQuery<TEntity>` return a `Page<T>` (see [Pages](#pages)).
   A custom implementation of `IOrderedQuery<TEntity>` must add them.
+- **Trimming annotations**: `TContext` of `RepositoryContext<TContext>`, `AddDbMigration<TContext>` and
+  `AddDbMigrationSqlServer<TContext>` has EF Core's `[DynamicallyAccessedMembers]` annotation. A concrete context meets
+  it; generic code that passes its own `TContext` on gets IL2091 under trim analysis until it adds the same annotation.
+  See [Trimming and Native AOT](#zap-trimming-and-native-aot).
 - **Testing helper**: the new `Zonit.Extensions.Databases.Testing` package runs your context and repositories on
   SQLite in memory or a real server (see [Testing Your Repositories](#test_tube-testing-your-repositories)).
 - **Extensions of related entities**: `.Extension(navigation, property)` on `IFilterableQuery<TEntity>` and

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using System.Diagnostics.CodeAnalysis;
 using Zonit.Extensions.Databases;
+using Zonit.Extensions.Databases.EntityFrameworkCore;
 using Zonit.Extensions.Databases.SqlServer;
 
 namespace Zonit.Extensions;
@@ -228,7 +229,7 @@ public static class ServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <returns>The service collection for chaining.</returns>
     [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
-    public static IServiceCollection AddDbMigrationSqlServer<TContext>(this IServiceCollection services) where TContext : DbContext
+    public static IServiceCollection AddDbMigrationSqlServer<[DynamicallyAccessedMembers(DbContextMembers.Required)] TContext>(this IServiceCollection services) where TContext : DbContext
         => services.AddDbMigration<TContext>();
 
     /// <summary>
@@ -240,7 +241,7 @@ public static class ServiceCollectionExtensions
     /// <param name="mode">How the migrations of this context are applied.</param>
     /// <returns>The service collection for chaining.</returns>
     [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
-    public static IServiceCollection AddDbMigrationSqlServer<TContext>(
+    public static IServiceCollection AddDbMigrationSqlServer<[DynamicallyAccessedMembers(DbContextMembers.Required)] TContext>(
         this IServiceCollection services,
         MigrationMode mode) where TContext : DbContext
         => services.AddDbMigration<TContext>(mode);

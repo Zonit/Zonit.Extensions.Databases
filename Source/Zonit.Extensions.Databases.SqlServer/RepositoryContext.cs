@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using System.Diagnostics.CodeAnalysis;
+using Zonit.Extensions.Databases.EntityFrameworkCore;
 
 namespace Zonit.Extensions.Databases.SqlServer;
 
@@ -9,7 +11,7 @@ namespace Zonit.Extensions.Databases.SqlServer;
 /// <typeparam name="TContext">The type of the database context.</typeparam>
 /// <param name="contextFactory">The factory for creating database context instances.</param>
 /// <param name="serviceProvider">The service provider for resolving dependencies.</param>
-public sealed class RepositoryContext<TContext>(
+public sealed class RepositoryContext<[DynamicallyAccessedMembers(DbContextMembers.Required)] TContext>(
     IDbContextFactory<TContext> contextFactory,
     IServiceProvider serviceProvider)
     where TContext : DbContext
