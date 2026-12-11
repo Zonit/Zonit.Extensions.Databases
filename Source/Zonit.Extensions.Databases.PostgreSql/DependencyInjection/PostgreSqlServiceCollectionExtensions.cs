@@ -121,7 +121,7 @@ public static class PostgreSqlServiceCollectionExtensions
     /// </remarks>
     [RequiresUnreferencedCode("Configuration binding uses reflection.")]
     [RequiresDynamicCode("Configuration binding requires dynamic code generation.")]
-    public static IServiceCollection AddDbOptionsPostgreSql(this IServiceCollection services)
+    internal static IServiceCollection AddDbOptionsPostgreSql(this IServiceCollection services)
         => services.AddDatabaseOptions<PostgreSqlDatabaseOptions>();
 
     /// <summary>
@@ -168,7 +168,8 @@ public static class PostgreSqlServiceCollectionExtensions
     /// another.
     /// </para>
     /// <para>
-    /// The connection string comes from <see cref="PostgreSqlDatabaseOptionsExtensions.ToPostgreSqlConnectionString"/>;
+    /// The connection string is <see cref="DatabaseOptions.Raw"/> when set, else built from the other options (a value
+    /// with <c>;</c> or quotes is quoted; <see cref="DatabaseOptions.Parameters"/> win);
     /// <see cref="PostgreSqlDatabaseOptions.FullTextConfiguration"/> becomes the context's text search configuration
     /// (<see cref="PostgreSqlQueryExtensions.UseZonitFullTextConfiguration"/>).
     /// </para>

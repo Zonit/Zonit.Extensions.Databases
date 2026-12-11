@@ -6,7 +6,7 @@ namespace Zonit.Extensions.Databases;
 /// <summary>
 /// SQL Server helpers for <see cref="DatabaseOptions"/>.
 /// </summary>
-public static class DatabaseOptionsExtensions
+internal static class SqlServerDatabaseOptionsExtensions
 {
     /// <summary>
     /// The SQL Server default port; it is not written into the connection string.

@@ -11,7 +11,7 @@ namespace Zonit.Extensions;
 /// <summary>
 /// Registration of SQL Server contexts.
 /// </summary>
-public static class ServiceCollectionExtensions
+public static class SqlServerServiceCollectionExtensions
 {
     /// <summary>
     /// Adds SQL Server database support with default options.
@@ -134,7 +134,7 @@ public static class ServiceCollectionExtensions
     /// </remarks>
     [RequiresUnreferencedCode("Configuration binding uses reflection.")]
     [RequiresDynamicCode("Configuration binding requires dynamic code generation.")]
-    public static IServiceCollection AddDbOptionsSqlServer(this IServiceCollection services)
+    internal static IServiceCollection AddDbOptionsSqlServer(this IServiceCollection services)
         => services.AddDatabaseOptions<SqlServerDatabaseOptions>();
 
     /// <summary>
@@ -156,7 +156,8 @@ public static class ServiceCollectionExtensions
     /// <see cref="SqlServerDatabaseOptions"/>.
     /// </summary>
     /// <remarks>
-    /// The connection string comes from <see cref="DatabaseOptionsExtensions.ToSqlServerConnectionString"/>;
+    /// The connection string is <see cref="DatabaseOptions.Raw"/> when set, else built from the other options (a value
+    /// with <c>;</c> or quotes is quoted; <see cref="DatabaseOptions.Parameters"/> win);
     /// <see cref="SqlServerDatabaseOptions.CompatibilityLevel"/>, when set, is passed to <c>UseCompatibilityLevel</c>.
     /// </remarks>
     /// <typeparam name="TContext">The DbContext type.</typeparam>
@@ -190,7 +191,8 @@ public static class ServiceCollectionExtensions
     /// over it.
     /// </para>
     /// <para>
-    /// The connection string comes from <see cref="DatabaseOptionsExtensions.ToSqlServerConnectionString"/>;
+    /// The connection string is <see cref="DatabaseOptions.Raw"/> when set, else built from the other options (a value
+    /// with <c>;</c> or quotes is quoted; <see cref="DatabaseOptions.Parameters"/> win);
     /// <see cref="SqlServerDatabaseOptions.CompatibilityLevel"/>, when set, is passed to <c>UseCompatibilityLevel</c>.
     /// </para>
     /// </remarks>

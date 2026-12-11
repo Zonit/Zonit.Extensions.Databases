@@ -6,7 +6,7 @@ namespace Zonit.Extensions.Databases;
 /// <summary>
 /// PostgreSQL helpers for <see cref="DatabaseOptions"/>.
 /// </summary>
-public static class PostgreSqlDatabaseOptionsExtensions
+internal static class PostgreSqlDatabaseOptionsExtensions
 {
     /// <summary>
     /// Builds the PostgreSQL (Npgsql) connection string described by <paramref name="options"/>.
