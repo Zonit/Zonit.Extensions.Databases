@@ -290,9 +290,7 @@ internal abstract class QueryBuilderBase<TEntity> :
 
     public ISkippedQuery<TEntity> Skip(int count)
     {
-        if (count < 0)
-            throw new ArgumentOutOfRangeException(nameof(count), "Skip count cannot be negative.");
-
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
         return (ISkippedQuery<TEntity>)CreateWithState(State.WithSkip(count));
     }
 
@@ -309,9 +307,7 @@ internal abstract class QueryBuilderBase<TEntity> :
     /// </summary>
     private QueryBuilderBase<TEntity> TakeCore(int count)
     {
-        if (count < 0)
-            throw new ArgumentOutOfRangeException(nameof(count), "Take count cannot be negative.");
-
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
         return CreateWithState(State.WithTake(count));
     }
 
