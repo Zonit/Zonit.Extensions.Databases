@@ -1,7 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Zonit.Extensions.Databases.Examples.Entities;
 using Zonit.Extensions.Databases.SqlServer;
-using Zonit.Extensions.Databases.SqlServer.Extensions;
 
 namespace Zonit.Extensions.Databases.Examples.Data;
 

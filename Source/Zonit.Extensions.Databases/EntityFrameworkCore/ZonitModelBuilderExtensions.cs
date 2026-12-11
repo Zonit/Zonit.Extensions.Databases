@@ -1,16 +1,16 @@
-﻿using Microsoft.EntityFrameworkCore;
-using System.Diagnostics.CodeAnalysis;
+﻿using System.Diagnostics.CodeAnalysis;
+using Zonit.Extensions.Databases;
 using Zonit.Extensions.Databases.EntityFrameworkCore;
-using Zonit.Extensions.Databases.PostgreSql;
 
-namespace Zonit.Extensions.Databases.PostgreSql.Extensions;
+// In EF Core's namespace, as provider and convention packages do, so a DbContext file needs no extra using.
+namespace Microsoft.EntityFrameworkCore;
 
 /// <summary>
-/// Model configuration for PostgreSQL: value-object conventions, the soft-delete filter, extension properties and table
-/// prefixes. <see cref="DatabaseContextBase{TContext}"/> applies the first three; call them yourself on a plain
+/// Model configuration for every provider: value-object conventions, the soft-delete filter, extension properties and
+/// table prefixes. The providers' <c>DatabaseContextBase</c> applies the first three; call them yourself on a plain
 /// <c>DbContext</c>.
 /// </summary>
-public static class ModelBuilderExtensions
+public static class ZonitModelBuilderExtensions
 {
     /// <summary>
     /// Ignores extension properties, so they need no <c>[NotMapped]</c> attribute. An extension property is a
@@ -31,7 +31,7 @@ public static class ModelBuilderExtensions
     /// </list>
     /// <para>
     /// A type EF Core only found through the property itself is treated as an extension model and the property is
-    /// ignored, as before. <see cref="DatabaseContextBase"/> calls this method at the start of its
+    /// ignored, as before. <c>DatabaseContextBase</c> calls this method at the start of its
     /// <c>OnModelCreating</c>, so configuration written before <c>base.OnModelCreating(modelBuilder)</c> is seen.
     /// To keep a navigation the rules above do not cover, configure it explicitly (<c>HasOne</c>) after the base call;
     /// to ignore a property they keep, use <c>[NotMapped]</c> or <c>Ignore</c>.
@@ -113,7 +113,7 @@ public static class ModelBuilderExtensions
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <see cref="DatabaseContextBase"/> already calls this (see its <c>EnableSoftDeleteFilter</c>); call it from
+    /// <c>DatabaseContextBase</c> already calls this (see its <c>EnableSoftDeleteFilter</c>); call it from
     /// <c>ConfigureConventions</c> of a context that does not derive from it.
     /// </para>
     /// <para>

@@ -356,7 +356,7 @@ public sealed class PostgreSqlProviderTests
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
-            Zonit.Extensions.Databases.PostgreSql.Extensions.ModelBuilderExtensions.SetPrefix(modelBuilder, "Shop", "Blog");
+            modelBuilder.SetPrefix("Shop", "Blog");
         }
     }
 

@@ -37,6 +37,11 @@ description: "Release notes of the 11.0 line: what each preview added or changed
   the framework).
 - `GetAsync` and `GetFirstAsync` (and their `<TDto>` forms), one operation under two names, are
   `FirstOrDefaultAsync`, as in LINQ and EF Core. The old names are compile errors (`CS0619`) that name it.
+- `SetPrefix`, `IgnoreExtensionProperties`, `UseZonitValueObjectConventions` and `UseZonitSoftDeleteFilter` are one
+  class for every provider, `ZonitModelBuilderExtensions` in `Microsoft.EntityFrameworkCore`, so a DbContext file needs
+  no Zonit using for them. The copies in `Zonit.Extensions.Databases.SqlServer.Extensions` and
+  `Zonit.Extensions.Databases.PostgreSql.Extensions` are gone (the SQL Server namespace keeps the
+  `UseZonitValueObjects` compile error).
 - Docs: the `Culture` column's 10-character limit, DTO mapping, and a shorter Readme (upgrade notes in upgrading.md,
   telemetry tables in migrations.md).
 

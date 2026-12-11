@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Zonit.Extensions.Databases.SqlServer;
-using Zonit.Extensions.Databases.SqlServer.Extensions;
 
 namespace Zonit.Extensions.Databases.Tests;
 

@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Zonit.Extensions.Databases.SqlServer;
-using Zonit.Extensions.Databases.SqlServer.Extensions;
 using Zonit.Extensions.Databases.Tests.Infrastructure;
 
 namespace Zonit.Extensions.Databases.Tests;

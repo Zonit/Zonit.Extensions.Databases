@@ -2,7 +2,6 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Zonit.Extensions.Databases.EntityFrameworkCore;
 using Zonit.Extensions.Databases.SqlServer;
-using Zonit.Extensions.Databases.SqlServer.Extensions;
 
 namespace Zonit.Extensions.Databases.Tests;
 

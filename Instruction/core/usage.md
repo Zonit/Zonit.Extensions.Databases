@@ -25,8 +25,7 @@ public class Blog
 ## Context
 
 ```csharp
-using Zonit.Extensions.Databases.SqlServer;            // DatabaseContextBase, SqlServerRepository, RepositoryContext
-using Zonit.Extensions.Databases.SqlServer.Extensions; // SetPrefix
+using Zonit.Extensions.Databases.SqlServer; // DatabaseContextBase, SqlServerRepository, RepositoryContext
 
 internal sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     : DatabaseContextBase<AppDbContext>(options)
