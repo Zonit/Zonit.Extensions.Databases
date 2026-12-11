@@ -24,8 +24,6 @@ internal sealed class SqlServerProvider : DatabaseProvider
     {
     }
 
-    public override string Name => "SQL Server";
-
     /// <summary>
     /// <c>CONTAINS(column, @term)</c> or <c>FREETEXT(column, @term)</c>. The column needs a full-text index; the term
     /// is a parameter.

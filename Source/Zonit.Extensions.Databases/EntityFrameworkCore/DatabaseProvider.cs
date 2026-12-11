@@ -13,11 +13,6 @@ internal abstract class DatabaseProvider
     private static readonly FieldInfo TermValue = typeof(Term).GetField(nameof(Term.Value))!;
 
     /// <summary>
-    /// The database, for messages: <c>SQL Server</c>, <c>PostgreSQL</c>.
-    /// </summary>
-    public abstract string Name { get; }
-
-    /// <summary>
     /// Builds <c>x =&gt; condition</c> for a <c>WhereFullText</c>/<c>WhereFreeText</c> call, over the parameter of
     /// <see cref="FullTextFilter.Selector"/>.
     /// </summary>

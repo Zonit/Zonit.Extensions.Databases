@@ -144,8 +144,6 @@ internal abstract class QueryBuilderBase<TEntity> :
         var include = new IncludeInfo
         {
             Expression = navigationPropertyPath,
-            EntityType = typeof(TEntity),
-            PropertyType = typeof(TProperty),
             IsCollection = false
         };
 
@@ -161,8 +159,6 @@ internal abstract class QueryBuilderBase<TEntity> :
         var include = new IncludeInfo
         {
             Expression = navigationPropertyPath,
-            EntityType = typeof(TEntity),
-            PropertyType = typeof(TProperty),
             IsCollection = true
         };
 

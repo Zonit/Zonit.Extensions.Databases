@@ -52,8 +52,6 @@ internal sealed class IncludableQueryWrapper<TEntity, TProperty>
         var thenInclude = new IncludeInfo
         {
             Expression = navigationPropertyPath,
-            EntityType = typeof(TProperty),
-            PropertyType = typeof(TNext),
             IsCollection = false
         };
 
@@ -68,8 +66,6 @@ internal sealed class IncludableQueryWrapper<TEntity, TProperty>
         var thenInclude = new IncludeInfo
         {
             Expression = navigationPropertyPath,
-            EntityType = typeof(TProperty),
-            PropertyType = typeof(TNext),
             IsCollection = true
         };
 
@@ -86,8 +82,6 @@ internal sealed class IncludableQueryWrapper<TEntity, TProperty>
         var thenInclude = new IncludeInfo
         {
             Expression = navigationPropertyPath,
-            EntityType = typeof(TElement),
-            PropertyType = typeof(TNext),
             IsCollection = false
         };
 

@@ -34,8 +34,6 @@ internal sealed class PostgreSqlProvider : DatabaseProvider
     {
     }
 
-    public override string Name => "PostgreSQL";
-
     /// <summary>
     /// <c>to_tsvector('config', column) @@ websearch_to_tsquery('config', @term)</c> (<c>WhereFullText</c>) or
     /// <c>... @@ plainto_tsquery('config', @term)</c> (<c>WhereFreeText</c>).

@@ -86,16 +86,14 @@ public class NestedThenIncludeTests
         Expression<Func<Blog, Author?>> owner = b => b.Owner;
         Expression<Func<Post, IEnumerable<Tag>?>> visibleTags = p => p.Tags.Where(t => t.IsVisible);
 
-        var blogNode = new IncludeInfo { Expression = blog, EntityType = typeof(Post), PropertyType = typeof(Blog) };
-        blogNode.ThenIncludes.Add(new IncludeInfo { Expression = owner, EntityType = typeof(Blog), PropertyType = typeof(Author) });
+        var blogNode = new IncludeInfo { Expression = blog };
+        blogNode.ThenIncludes.Add(new IncludeInfo { Expression = owner });
 
-        var root = new IncludeInfo { Expression = post, EntityType = typeof(Comment), PropertyType = typeof(Post) };
+        var root = new IncludeInfo { Expression = post };
         root.ThenIncludes.Add(blogNode);
         root.ThenIncludes.Add(new IncludeInfo
         {
             Expression = visibleTags,
-            EntityType = typeof(Post),
-            PropertyType = typeof(Tag),
             IsCollection = true
         });
 

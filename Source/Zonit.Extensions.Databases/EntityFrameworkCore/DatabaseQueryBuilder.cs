@@ -383,8 +383,8 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     /// AOT-safe Include using Expression.Call.
     /// </summary>
     /// <remarks>
-    /// The <c>TProperty</c> type argument is the type the lambda returns, not <see cref="IncludeInfo.PropertyType"/>:
-    /// for a collection include that is the collection type (for example <c>IEnumerable&lt;Post&gt;</c> for a filtered
+    /// The <c>TProperty</c> type argument is the type the lambda returns, not the navigation's element type: for a
+    /// collection include that is the collection type (for example <c>IEnumerable&lt;Post&gt;</c> for a filtered
     /// include), which is what EF Core's <c>Include&lt;TEntity, TProperty&gt;</c> expects.
     /// </remarks>
     private static IQueryable<TEntity> ApplyIncludeAot(IQueryable<TEntity> query, IncludeInfo include)
