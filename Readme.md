@@ -27,10 +27,19 @@ Install-Package Zonit.Extensions.Databases.PostgreSql
 ![NuGet Version](https://img.shields.io/nuget/v/Zonit.Extensions.Databases.PostgreSql.svg)
 ![NuGet](https://img.shields.io/nuget/dt/Zonit.Extensions.Databases.PostgreSql.svg)
 
+### Testing Helper
+```
+Install-Package Zonit.Extensions.Databases.Testing
+```
+![NuGet Version](https://img.shields.io/nuget/v/Zonit.Extensions.Databases.Testing.svg)
+![NuGet](https://img.shields.io/nuget/dt/Zonit.Extensions.Databases.Testing.svg)
+
+For test projects: see [Testing Your Repositories](#test_tube-testing-your-repositories).
+
 Both providers bring in `Zonit.Extensions.Databases`, the EF Core code they share (query builder, repository, startup
 migrations, conventions), at exactly their own version. Everything in this Readme works on both unless a section names
 one provider; the SQL Server names (`SqlServerRepository`, `AddDbSqlServer`) have PostgreSQL twins
-(`PostgreSqlRepository`, `AddDbPostgreSql`) with the same members. See [PostgreSQL](#postgresql) for what differs.
+(`PostgreSqlRepository`, `AddDbPostgreSql`) with the same members. See [PostgreSQL](#elephant-postgresql) for what differs.
 
 ### Versions
 
@@ -954,6 +963,57 @@ Startup migrations publish metrics and traces under the name of the assembly tha
 - Code that finds the library's `MigrationEvent<TContext>` hosted services by type name, to migrate before startup, finds them only in `Background` mode. In `Gated` mode it finds nothing and no longer holds up startup; the gate keeps the app off the old schema instead.
 
 
+## :test_tube: Testing Your Repositories
+
+`Zonit.Extensions.Databases.Testing` runs your own context, registration and repositories in a test, on a database of
+their own: SQLite in memory by default, or a real server. Nothing is faked; each `TestDatabase` starts empty with your
+model's tables and removes the database when it is disposed.
+
+```csharp
+using Zonit.Extensions.Databases.Testing;
+
+[Fact]
+public async Task Publish_ShowsThePost()
+{
+    await using var database = await TestDatabase<AppDbContext>.CreateAsync(services =>
+    {
+        services.AddDbSqlServer<AppDbContext>();               // as the app registers it
+        services.AddScoped<IBlogRepository, BlogRepository>();
+    });
+
+    var blogs = database.GetRequiredService<IBlogRepository>();
+    await blogs.AddAsync(new Blog { Title = new Title("Hello") });
+
+    await using var context = await database.CreateContextAsync();   // check the rows directly
+    Assert.Equal(1, await context.Blogs.CountAsync());
+}
+```
+
+- **Your registration, another database.** The helper replaces how the context is configured (provider, connection,
+  `configureContext`) and keeps everything else you register. A context you do not register is registered with
+  `AddDbContextFactory`. `Services` is one scope that lives as long as the database, like one request; logging is
+  registered, hosted services (startup migrations) are not started.
+- **SQLite in memory** (the default) is fast and needs nothing installed, and parallel operations work. It runs the
+  SQL your model allows on SQLite: full-text search, SQL Server or PostgreSQL SQL in the model (default value SQL,
+  computed columns) and provider column behaviour need a server.
+- **A real server**: give a connection string to the server and set the provider. The helper creates a database with
+  a unique name, builds the tables from the model (`EnsureCreated`, not your migrations) and drops it at the end; a
+  database the string names is never used. Without a connection string it stays on SQLite, so the same test runs
+  everywhere and on a server where one is set:
+
+```csharp
+await using var database = await TestDatabase<AppDbContext>.CreateAsync(
+    AppServices,
+    options => options
+        .UseServer(Environment.GetEnvironmentVariable("TEST_SQLSERVER"),
+            (builder, connectionString) => builder.UseSqlServer(connectionString))
+        .ConfigureContext(builder => builder.EnableSensitiveDataLogging()));
+```
+
+On PostgreSQL, set `builder.UseNpgsql(connectionString)`, and `.UseZonitFullTextConfiguration("english")` when the
+app sets a full-text configuration.
+
+
 ## :elephant: PostgreSQL
 
 ```csharp
@@ -1129,6 +1189,8 @@ EF Core 11 changes that concern your own code rather than this library (see the
   every term compiled a new query and a new plan.
 - **Pages**: `ToPageAsync` and `ToLastPageAsync` on `IOrderedQuery<TEntity>` return a `Page<T>` (see [Pages](#pages)).
   A custom implementation of `IOrderedQuery<TEntity>` must add them.
+- **Testing helper**: the new `Zonit.Extensions.Databases.Testing` package runs your context and repositories on
+  SQLite in memory or a real server (see [Testing Your Repositories](#test_tube-testing-your-repositories)).
 - **Extensions of related entities**: `.Extension(navigation, property)` on `IFilterableQuery<TEntity>` and
   `IDatabaseRepository<TEntity>` (see [Extensions of Related Entities](#4-extensions-of-related-entities)). A custom
   implementation of those interfaces must add the two overloads.

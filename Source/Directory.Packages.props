@@ -49,6 +49,8 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Abstractions" Version="11.0.1" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.1" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="11.0.1" />
+    <!-- Testing helper: SQLite in memory. -->
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.1" />
     <!-- PostgreSQL provider: EF Core [11.0.0, 12.0.0), Npgsql 11.0.0. -->
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.1">
