@@ -43,7 +43,8 @@ description: "Release notes of the 11.0 line: what each preview added or changed
   `Zonit.Extensions.Databases.PostgreSql.Extensions` are gone (the SQL Server namespace keeps the
   `UseZonitValueObjects` compile error).
 - Docs: the `Culture` column's 10-character limit, DTO mapping, and a shorter Readme (upgrade notes in upgrading.md,
-  telemetry tables in migrations.md).
+  telemetry tables in migrations.md). upgrading.md has one section from preview.1 to preview.4, with the error code
+  and the search (and, for the rename, the replace) command for each change.
 
 ## 11.0.0-preview.3
 

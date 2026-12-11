@@ -1,5 +1,5 @@
 ---
-description: "Upgrading from 1.1.x and between the 11.0 previews: renamed and removed APIs with their replacements, and the behaviour changes to check in existing code."
+description: "Upgrading from 1.1.x, and from an 11.0 preview to preview.4: renamed and removed APIs with their replacements, the compiler error each one gives, search and replace commands, and the behaviour changes to check in existing code."
 ---
 
 # Upgrading
@@ -77,47 +77,94 @@ EF Core 11 changes in your own code
 - New migrations get class names with the migration id, and the EF tools no longer bring in
   `Microsoft.EntityFrameworkCore.Design`: reference it in the project you run `dotnet ef` against.
 
-## From 11.0.0-preview.1
+## From 11.0.0-preview.1 to preview.4
 
-- `CompatibilityLevel` moved to `SqlServerDatabaseOptions` (same configuration key). `DatabaseOptions.Port` is `int?`.
-- Telemetry and log names: `Zonit.Extensions.Databases` and `Zonit.Extensions.Databases.Migrations.MigrationGate`
-  (were `...SqlServer...`).
-- `ServiceCollectionExtensions.AddDatabaseExtension(...)` called statically: the class is now
-  `DatabaseServiceCollectionExtensions` (namespace `Zonit.Extensions` unchanged).
-- `SqlServerRepository<TEntity>` lost its protected `(IDbContextFactory<DbContext>, IServiceProvider, bool)`
-  constructor: derive from `SqlServerRepository<TEntity, TContext>`.
-- `UpdateRangeAsync` returns `int`.
-- New: `ToPageAsync`/`ToLastPageAsync`, `.Extension(navigation, property)`, the `Testing` package, PostgreSQL.
-- Generic code passing its own `TContext` to `RepositoryContext<TContext>`/`AddDbMigration<TContext>` needs
-  `[DynamicallyAccessedMembers]` on it (IL2091 otherwise).
+Also from preview.2 or preview.3: a step that does not apply finds nothing. Run the commands in Git Bash at the
+repository root. `sed -b` keeps CRLF line endings.
 
-## From 11.0.0-preview.2
+1. Set every `Zonit.Extensions.Databases*` package to `11.0.0-preview.4`:
 
-No API change. The packages ship these AI-assistant docs.
+   ```bash
+   git grep -lE 'Include="Zonit\.Extensions\.Databases[^"]*"' -- '*.props' '*.csproj' \
+     | xargs sed -b -i -E 's/(Include="Zonit\.Extensions\.Databases[^"]*"[^>]*Version=")11\.0\.0-preview\.[123]"/\111.0.0-preview.4"/'
+   ```
 
-## From 11.0.0-preview.3
+2. Apply C1 below (it is mechanical and covers almost every error), then build.
+3. Fix each remaining error with the row whose code and member name match the message. Change only the lines the
+   compiler reports.
+4. Open every call site the searches in the second table find. That code compiles unchanged but behaves differently.
+5. Build with no errors and no new warnings, then run the tests.
 
-| preview.3 | preview.4 |
+### Compile errors
+
+| # | Old | New | Error |
+|---|---|---|---|
+| C1 | `GetAsync()`, `GetFirstAsync()`, `GetAsync<TDto>()`, `GetFirstAsync<TDto>()` | `FirstOrDefaultAsync()`, `FirstOrDefaultAsync<TDto>()` | CS0619 |
+| C2 | `IReadOnlyList<TDto>? MapList<TDto>(IEnumerable<object>? entities)` in your `IMappingService` | `IReadOnlyList<TDto> MapList<TDto>(IEnumerable<object> entities)`, returning `[]` instead of `null` | CS8766 (a warning; an error with warnings as errors) |
+| C3 | `BindConfiguration(...)`, `Configure<T>(configuration)`, `Host`, `HostApplicationBuilder` in a project that had them only through this package | reference `Microsoft.Extensions.Options.ConfigurationExtensions` (options) or `Microsoft.Extensions.Hosting` (host) yourself | CS1061, CS0246, CS0103 |
+| C4 | `MigrationOptions` | `ContextMigrationOptions` | CS0246 |
+| C5 | `AddDbMigrationSqlServer<T>(...)` | `AddDbMigration<T>(...)` | CS1061 |
+| C6 | `new DatabaseException(message, ...)` with more than one argument | `new DatabaseException(message)` | CS1729 |
+| C7 | `: SqlServerRepository<T, TContext>(factory)` with only an `IDbContextFactory<TContext>` (PostgreSQL alike) | take `RepositoryContext<TContext> context` and pass `(context)`, or pass `(factory, serviceProvider)` | CS1503 |
+| C8 | `repositoryContext.CreateContext()` | `await repositoryContext.CreateContextAsync()` | CS1061 |
+| C9 | `AddDbOptionsSqlServer()`, `AddDbOptionsPostgreSql()`, `ToSqlServerConnectionString()`, `ToPostgreSqlConnectionString()` | delete: `AddDbSqlServer`/`AddDbContextSqlServer` (PostgreSQL alike) bind the `Database` section | CS1061 |
+| C10 | `PassThroughMappingService`, `SoftDeleteBehavior` | delete: without an `IMappingService` registration the repository passes entities through | CS0122 |
+| C11 | `ServiceCollectionExtensions.AddDbSqlServer(...)`, `ServiceCollectionExtensions.AddDatabaseExtension(...)` called as static methods | `SqlServerServiceCollectionExtensions.AddDbSqlServer(...)`, `DatabaseServiceCollectionExtensions.AddDatabaseExtension(...)`, or the extension call | CS0103 |
+| C12 | `int port = options.Port` | `Port` is `int?`; `null` means the provider's default port | CS0266 |
+| C13 | `DatabaseOptions.CompatibilityLevel` in code | `SqlServerDatabaseOptions.CompatibilityLevel` (the configuration key is unchanged) | CS1061 |
+| C14 | `await query.UpdateRangeAsync(...) ?? 0` | `UpdateRangeAsync` returns `int`: drop `?? 0` | CS0019 |
+| C15 | `RestoreAsync(id)` on an entity that is not `ISoftDeletable` | soft delete needs `ISoftDeletable`; remove the call | CS0311 |
+| C16 | `using Zonit.Extensions.Databases.PostgreSql.Extensions;` | delete the line: `SetPrefix` and the other model methods are in `Microsoft.EntityFrameworkCore` | CS0234 |
+| C17 | `IncludeInfo.EntityType`, `IncludeInfo.PropertyType`, `DatabaseProvider.Name` | removed; nothing replaces them | CS1061 |
+| C18 | the protected `SqlServerRepository<TEntity>(IDbContextFactory<DbContext>, IServiceProvider, bool)` constructor | derive from `SqlServerRepository<TEntity, TContext>` | CS1729 |
+
+C1, every file at once (other libraries' `GetAsync(url)` and `GetAsync(key, token)` do not match, because they take
+arguments):
+
+```bash
+git grep -lE '\.Get(First)?Async(<[^>]+>)?\([[:space:]]*([A-Za-z_]*[Tt]oken|ct)?[[:space:]]*\)' -- '*.cs' \
+  | xargs sed -b -i -E 's/\.Get(First)?Async(<[^>]+>)?\(([[:space:]]*([A-Za-z_]*[Tt]oken|ct)?[[:space:]]*)\)/.FirstOrDefaultAsync\2(\3)/g'
+```
+
+After C1, a CS1061 "does not contain a definition for 'FirstOrDefaultAsync'" is a method of another type that only
+takes a token (your own service's `GetAsync(ct)`): restore that one call.
+
+Searches for C2-C18 (`git grep -nE '<pattern>' -- '*.cs'`):
+
+| # | Pattern |
 |---|---|
-| `IMappingService.MapList` returning `IReadOnlyList<TDto>?` | returns `IReadOnlyList<TDto>`, never `null`: change your implementation |
-| `MigrationOptions` (per-context migration settings) | `ContextMigrationOptions` |
-| `ServiceCollectionExtensions.AddDbSqlServer(...)` called statically | `SqlServerServiceCollectionExtensions` |
-| `AddDbMigrationSqlServer<T>(...)` | `AddDbMigration<T>(...)` |
-| `new DatabaseException(message, ...)` with more arguments | `new DatabaseException(message)` |
-| `SqlServerRepository<T, TContext>(IDbContextFactory<TContext>)` (also PostgreSQL) | `(RepositoryContext<TContext>)` or `(IDbContextFactory<TContext>, IServiceProvider)` |
-| `RepositoryContext<T>.CreateContext()` | `await CreateContextAsync()` |
-| `AddDbOptionsSqlServer()`/`AddDbOptionsPostgreSql()`, `To*ConnectionString()` | internal: `AddDbSqlServer`/`AddDbContextSqlServer` (PostgreSQL alike) bind the section |
-| `PassThroughMappingService`, `SoftDeleteBehavior`, `IncludeInfo.EntityType`/`PropertyType`, `DatabaseProvider.Name` | internal or removed; nothing replaces them |
+| C2 | `MapList<` |
+| C3 | `BindConfiguration\(`, `Host\.Create`, `HostApplicationBuilder` |
+| C4 | `\bMigrationOptions\b` (use `git grep -nw MigrationOptions`) |
+| C5 | `AddDbMigrationSqlServer` |
+| C6 | `new DatabaseException\(` |
+| C7 | `(SqlServer\|PostgreSql)Repository<[^>]+,[^>]+>\(` |
+| C8 | `\.CreateContext\(\)` |
+| C9 | `AddDbOptions(SqlServer\|PostgreSql)`, `To(SqlServer\|PostgreSql)ConnectionString` |
+| C10 | `PassThroughMappingService`, `SoftDeleteBehavior` |
+| C11 | `ServiceCollectionExtensions\.(AddDb\|AddDatabase)` |
+| C12 | `\.Port[^A-Za-z0-9_]` |
+| C13 | `CompatibilityLevel` |
+| C14 | `UpdateRangeAsync` |
+| C15 | `RestoreAsync` |
+| C16 | `Databases\.PostgreSql\.Extensions` |
+| C17 | `IncludeInfo`, `DatabaseProvider\.Name` |
+| C18 | `: SqlServerRepository<[^,>]+>\(` |
 
-Then check:
+In the patterns above `\|` is the table's escape for `|`: type `|`.
 
-1. `RestoreAsync` is an extension (`SoftDeleteExtensions`): the same call compiles only for an `ISoftDeletable`
-   entity, and a mock needs `ISoftDeleteProvider<T>` (Moq: `mock.As<ISoftDeleteProvider<Blog>>()`).
-2. A project that used `Host`/`HostApplicationBuilder` only through this package references
-   `Microsoft.Extensions.Hosting` itself (ASP.NET Core apps already have it).
-3. `DeleteAsync` returns `false` for a missing row instead of throwing `DbUpdateConcurrencyException`.
-4. `GetServices<IDatabaseExtension>()` no longer lists the providers of `AddDatabaseExtension`; resolve
-   `IDatabaseExtension<T>`. Registered twice for one type, the last registration wins.
-5. `SqlServerRepository<TEntity, TContext>` no longer derives from `SqlServerRepository<TEntity>`.
-6. Code that finds `MigrationEvent<TContext>` by its full type name: it is
-   ``Zonit.Extensions.Databases.Migrations.MigrationEvent`1``.
+### Compiles, behaves differently
+
+Open every line the search finds (`git grep -nE '<pattern>' -- '*.cs'`) and check what the last column says.
+
+| # | Change | Pattern | Check |
+|---|---|---|---|
+| B1 | `DeleteAsync(entity)`/`DeleteAsync(id)` return `false` for a row that does not exist instead of throwing `DbUpdateConcurrencyException` | `\.DeleteAsync\(`, `DbUpdateConcurrencyException` | code that catches the exception around a repository delete to detect a missing row: test the returned `bool` instead |
+| B2 | `UpsertAsync(entity)` decides insert or update by the stored row (a soft-deleted one counts), writes owned types and inserts only the given row, not the graph it holds | `\.UpsertAsync\(` | a call that relied on Upsert inserting the related entities: add them through their own repository |
+| B3 | `RestoreAsync` is an extension method (`SoftDeleteExtensions`) | `Setup\(.*RestoreAsync` | a Moq setup compiles but throws at run time: set it up on `mock.As<ISoftDeleteProvider<T>>()` |
+| B4 | `GetServices<IDatabaseExtension>()` no longer lists the registered extensions | `GetServices<IDatabaseExtension>` | resolve `IDatabaseExtension<T>` |
+| B5 | `AddDatabaseExtension<T, …>()` twice for one `T`: the last registration wins | `AddDatabaseExtension<` | two registrations for the same model type |
+| B6 | `SqlServerRepository<TEntity, TContext>` no longer derives from `SqlServerRepository<TEntity>` | `(is\|as) (SqlServer\|PostgreSql)Repository<[^,>]+>[^,]` | a type test against the one-argument class is now `false` |
+| B7 | Log categories, meters and activity sources are named `Zonit.Extensions.Databases…` (were `…SqlServer…`); `MigrationEvent` is in `Zonit.Extensions.Databases.Migrations` | `Zonit\.Extensions\.Databases\.SqlServer` (also in `*.json`) | logging filters and dashboards that name the old categories |
+| B8 | `MapList` and `ToListAsync` never return `null` | `MapList<`, `ToListAsync` | nothing to fix; `?? []` after them is redundant |
+| B9 | A stored `Culture` or `Color` that does not parse reads as `Culture.Empty`/`Color.Transparent` instead of failing the query | none | nothing to fix in code |
