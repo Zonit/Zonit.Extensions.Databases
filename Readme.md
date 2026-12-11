@@ -267,6 +267,28 @@ var titles = await repo.OrderBy(x => x.Title).ToListAsync(x => new { x.Id, x.Tit
 They replace `GetListAsync`, `GetListAsync<TDto>` and `SelectAsync` of 1.1.x, which returned `null` for no rows (see
 *Upgrading to 11.0* below).
 
+### DTO Mapping
+
+The `<TDto>` forms (`ToListAsync<TDto>`, `GetAsync<TDto>`, `GetFirstAsync<TDto>`, `ToPageAsync<TDto>`,
+`ToLastPageAsync<TDto>`, `GetByIdAsync<TDto>`, `AddAsync<TDto>`) read the entities and then map them with the
+`IMappingService` registered in DI, resolved once per repository. Without one, `TDto` must be the entity type or one
+of its base types (the entity is returned as it is); any other `TDto` throws `InvalidOperationException`. Register
+your mapper to map to DTOs:
+
+```csharp
+builder.Services.AddSingleton<IMappingService, MyMappingService>();
+
+public sealed class MyMappingService : IMappingService
+{
+    public TDto? Map<TDto>(object? entity) => /* your mapper */;
+    public IReadOnlyList<TDto> MapList<TDto>(IEnumerable<object> entities) => entities.Select(e => Map<TDto>(e)!).ToList();
+}
+```
+
+`MapList` returns a list, never `null` (an empty one for no rows). Mapping runs in memory after the whole entity is
+read; to read only a few columns, project in the database instead (`ToListAsync(x => new BlogDto(x.Id, x.Title))`),
+which needs no mapping service.
+
 ### Count and Exists
 
 ```csharp

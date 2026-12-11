@@ -36,6 +36,12 @@ BlogDto? dto                  = await repo.GetByIdAsync<BlogDto>(id);
 
 Prefer the selector form for lists that show a few columns: only those columns are read.
 
+The `<TDto>` forms (`ToListAsync<TDto>`, `GetAsync<TDto>`, `GetByIdAsync<TDto>`, `ToPageAsync<TDto>`, `AddAsync<TDto>`)
+map the read entities with the `IMappingService` registered in DI. Without one, only the entity type or a base type
+of it works as `TDto`; any other type throws `InvalidOperationException`. An `IMappingService` implements
+`TDto? Map<TDto>(object? entity)` and `IReadOnlyList<TDto> MapList<TDto>(IEnumerable<object> entities)`, which never
+returns `null`. For a DTO of a few columns, the selector form needs no mapper.
+
 ## Include
 
 ```csharp
