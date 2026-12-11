@@ -64,6 +64,49 @@ public class StoredValueReadTests
         Assert.Equal(Url.Empty, (Url)new UrlConverter().ConvertFromProvider(stored)!);
     }
 
+    [Theory]
+    [InlineData("not a culture")]
+    [InlineData("zz-ZZ")]
+    [InlineData("")]
+    public void A_stored_value_that_is_not_a_culture_reads_as_empty(string stored)
+        => Assert.Equal(Culture.Empty, (Culture)new CultureConverter().ConvertFromProvider(stored)!);
+
+    [Fact]
+    public void A_stored_culture_reads_canonically_cased()
+        => Assert.Equal("pl-PL", ((Culture)new CultureConverter().ConvertFromProvider("pl-pl")!).Value);
+
+    [Theory]
+    [InlineData("not a color")]
+    [InlineData("oklch(")]
+    [InlineData("")]
+    public void A_stored_value_that_is_not_a_color_reads_as_transparent(string stored)
+        => Assert.Equal(Color.Transparent, (Color)new ColorConverter().ConvertFromProvider(stored)!);
+
+    [Fact]
+    public async Task A_row_with_garbage_in_a_culture_or_color_column_still_reads()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<StyleContext>().UseSqlite(connection).Options;
+
+        await using (var db = new StyleContext(options))
+        {
+            await db.Database.EnsureCreatedAsync();
+            await db.Database.ExecuteSqlAsync(
+                $"INSERT INTO \"Styles\" (\"Culture\", \"Color\") VALUES ({"garbage"}, {"also garbage"}), ({"pl-PL"}, {new Color(0.65, 0.15, 250).CssOklch})");
+        }
+
+        await using (var db = new StyleContext(options))
+        {
+            var styles = await db.Styles.OrderBy(s => s.Id).ToListAsync();
+
+            Assert.Equal(Culture.Empty, styles[0].Culture);
+            Assert.Equal(Color.Transparent, styles[0].Color);
+            Assert.Equal("pl-PL", styles[1].Culture.Value);
+            Assert.Equal(new Color(0.65, 0.15, 250).CssOklch, styles[1].Color.CssOklch);
+        }
+    }
+
     [Fact]
     public void Text_valid_by_graphemes_reads_back_unchanged()
     {
@@ -117,6 +160,18 @@ public class StoredValueReadTests
                 .SingleAsync();
             Assert.Equal(new RawRecord("GBX", LongTitle, LongDescription, LongUrl, "new"), raw);
         }
+    }
+
+    public class Style
+    {
+        public int Id { get; set; }
+        public Culture Culture { get; set; }
+        public Color Color { get; set; }
+    }
+
+    public class StyleContext(DbContextOptions<StyleContext> options) : DatabaseContextBase<StyleContext>(options)
+    {
+        public DbSet<Style> Styles => Set<Style>();
     }
 
     public sealed record RawRecord(string Currency, string Title, string Description, string Link, string Note);

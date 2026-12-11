@@ -35,7 +35,8 @@ PostgreSQL uses the same lengths (`character varying(n)`, `text`, `numeric`, `by
 - Your configuration wins over the convention, before or after `base.OnModelCreating`:
   `modelBuilder.Entity<Article>().Property(x => x.Title).HasMaxLength(100);`
 - Reads never fail the query: a stored value that no longer validates reads as `Empty` (`IpAddress`, `Country`,
-  `Slug`, `Url`) or unchanged through `FromStorage` (`Currency`, `Title`, `Description`, `Url` past the limit).
+  `Slug`, `Url`, `Culture`), as `Transparent` (`Color`), or unchanged through `FromStorage` (`Currency`, `Title`,
+  `Description`, `Url` past the limit).
   New input is still validated strictly: use `TryCreate` for user input.
 - Your own converter for these types calls `X.FromStorage(value)`, not `new X(value)`.
 - A struct value object is never `null`; test `HasValue`. Use `T?` (`Percent?`, `Country?`) for a nullable column.

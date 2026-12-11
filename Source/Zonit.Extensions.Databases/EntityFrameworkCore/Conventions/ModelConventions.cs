@@ -350,16 +350,19 @@ internal static class ModelConventions
 
 /// <summary>
 /// Value converter for Culture value object.
-/// Handles null/empty values from database by returning default (empty) Culture.
+/// A stored value that is empty or not a culture code (one the runtime no longer knows) reads as
+/// <see cref="Culture.Empty"/>, so one bad row does not fail the query.
 /// </summary>
 internal sealed class CultureConverter : ValueConverter<Culture, string>
 {
     public CultureConverter()
         : base(
             v => v.Value,
-            v => string.IsNullOrWhiteSpace(v) ? default : new Culture(v))
+            v => Read(v))
     {
     }
+
+    private static Culture Read(string value) => Culture.TryCreate(value, out var culture) ? culture : Culture.Empty;
 }
 
 /// <summary>
@@ -517,15 +520,19 @@ internal sealed class AssetBytesConverter : ValueConverter<Asset, byte[]>
 /// Value converter for Color value object.
 /// Stores Color as OKLCH CSS string for full precision.
 /// Example: "oklch(65% 0.15 250)" or "oklch(65% 0.15 250 / 0.5)" with alpha.
+/// A stored value that is empty or not a color reads as <see cref="Color.Transparent"/>, so one bad row does not fail
+/// the query.
 /// </summary>
 internal sealed class ColorConverter : ValueConverter<Color, string>
 {
     public ColorConverter()
         : base(
             v => v.CssOklch,
-            v => string.IsNullOrWhiteSpace(v) ? Color.Transparent : Color.Parse(v, null))
+            v => Read(v))
     {
     }
+
+    private static Color Read(string value) => Color.TryParse(value, null, out var color) ? color : Color.Transparent;
 }
 
 /// <summary>
