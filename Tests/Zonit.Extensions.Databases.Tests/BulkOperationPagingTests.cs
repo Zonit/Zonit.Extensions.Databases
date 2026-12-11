@@ -183,7 +183,7 @@ public sealed class BulkOperationPagingTests : IDisposable
     {
         var updated = await _repository.OrderBy(e => e.Name).Skip(10).UpdateRangeAsync(e => e.Name += "-updated");
 
-        Assert.Null(updated);
+        Assert.Equal(0, updated);
         Assert.Equal(Items(1, 10), await NamesAsync());
     }
 

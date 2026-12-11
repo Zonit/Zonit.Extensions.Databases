@@ -63,7 +63,7 @@ public class TakeZeroTests
         Assert.Empty(await query.ToListAsync(p => p.Id));
         Assert.False(await query.AnyAsync());
         Assert.Equal(0, await query.CountAsync());
-        Assert.Null(await query.UpdateRangeAsync(p => p.Title = "changed"));
+        Assert.Equal(0, await query.UpdateRangeAsync(p => p.Title = "changed"));
         Assert.Equal(0, await query.DeleteRangeAsync());
     }
 
@@ -75,7 +75,7 @@ public class TakeZeroTests
 
         var updated = await posts.Where(p => p.IsPublished).Take(0).UpdateRangeAsync(p => p.Title = "changed");
 
-        Assert.Null(updated);
+        Assert.Equal(0, updated);
         Assert.Empty(await posts.Where(p => p.Title == "changed").ToListAsync());
     }
 

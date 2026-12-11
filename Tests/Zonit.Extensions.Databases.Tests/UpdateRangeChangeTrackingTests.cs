@@ -69,7 +69,7 @@ public sealed class UpdateRangeChangeTrackingTests : IDisposable
 
         var updated = await repository.AsQuery().UpdateRangeAsync(c => c.Hits = c.Hits);
 
-        Assert.Null(updated);
+        Assert.Equal(0, updated);
         Assert.Empty(Updates());
     }
 

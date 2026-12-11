@@ -129,8 +129,8 @@ public interface IExecutableQuery<TEntity> where TEntity : class
     /// </remarks>
     /// <param name="updateAction">Action to apply to each entity.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Number of rows the action changed, or null if none.</returns>
-    Task<int?> UpdateRangeAsync(Action<TEntity> updateAction, CancellationToken cancellationToken = default);
+    /// <returns>Number of rows the action changed; 0 when it changed none (up to 11.0.0-preview.1: <see langword="null"/>).</returns>
+    Task<int> UpdateRangeAsync(Action<TEntity> updateAction, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Deletes the entities the query selects: those matching the filter, after the ordering and the paging

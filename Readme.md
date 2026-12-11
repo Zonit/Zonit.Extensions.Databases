@@ -366,7 +366,7 @@ ignored here and every row matching the filter was affected.
 
 `UpdateRangeAsync` loads the selected rows, runs the action on each and saves through the change tracker: only the
 columns the action changes are written, only for the rows it changes, and the result is the number of rows changed
-(`null` when none). `DeleteRangeAsync` runs one `DELETE` in the database without loading the rows, also for
+(0 when none). `DeleteRangeAsync` runs one `DELETE` in the database without loading the rows, also for
 `ISoftDeletable` entities. `SoftDeleteRangeAsync` loads the selected rows instead, sets `DeletedAt` and calls
 `OnSoftDelete` on each that is not deleted yet, saves only when there is one, and returns how many it marked. It
 selects as a read does, so a page is a page of the rows that are not deleted yet; `DeleteRangeAsync` bypasses the
@@ -916,7 +916,9 @@ Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10
   `InitializeManyAsync` to load the page in one request.
 - **`UpdateRangeAsync` writes only what the action changed.** In 1.1.x it marked every column of every selected row
   modified, so a concurrent change to another column was overwritten, and its count included rows the action left
-  unchanged. It now writes only the changed columns of the changed rows and counts only those.
+  unchanged. It now writes only the changed columns of the changed rows and counts only those. It returns `int`, 0
+  when no row changed; 1.1.x and 11.0.0-preview.1 returned `int?` and `null` there, so `?? 0` and `is null` checks on
+  the result no longer compile.
 - **Value-object configuration**: `DatabaseContextBase` used to overwrite your own `HasMaxLength`/`HasPrecision` on a
   value-object property; it now applies, so the next migration may change those columns.
 - **Stored value objects always read back** (Zonit.Extensions 11.0 is stricter on input). `Currency` accepts only ISO

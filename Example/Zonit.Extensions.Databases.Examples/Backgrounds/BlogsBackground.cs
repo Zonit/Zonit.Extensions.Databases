@@ -21,7 +21,7 @@ internal class BlogsBackground(
             x.Content = "New all content";
         }, stoppingToken);
 
-        if (count is not null)
+        if (count > 0)
             _logger.LogInformation("Updated {Count} blogs", count);
 
         // Note: DTO mapping requires IMappingService registration

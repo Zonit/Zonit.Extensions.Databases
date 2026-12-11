@@ -752,11 +752,11 @@ internal sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
             cancellationToken).ConfigureAwait(false);
     }
 
-    public override async Task<int?> UpdateRangeAsync(Action<TEntity> updateAction, CancellationToken cancellationToken = default)
+    public override async Task<int> UpdateRangeAsync(Action<TEntity> updateAction, CancellationToken cancellationToken = default)
     {
         // Take(0) selects no rows, so nothing is updated (same result as when no row matches).
         if (IsEmptyPage)
-            return null;
+            return 0;
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
@@ -773,8 +773,7 @@ internal sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
             updateAction(entity);
         }
 
-        var count = await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return count > 0 ? count : null;
+        return await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public override async Task<int> DeleteRangeAsync(CancellationToken cancellationToken = default)

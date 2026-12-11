@@ -314,7 +314,7 @@ public abstract class QueryBuilderBase<TEntity> :
         CancellationToken cancellationToken = default);
     public abstract Task<bool> AnyAsync(CancellationToken cancellationToken = default);
     public abstract Task<int> CountAsync(CancellationToken cancellationToken = default);
-    public abstract Task<int?> UpdateRangeAsync(Action<TEntity> updateAction, CancellationToken cancellationToken = default);
+    public abstract Task<int> UpdateRangeAsync(Action<TEntity> updateAction, CancellationToken cancellationToken = default);
     public abstract Task<int> DeleteRangeAsync(CancellationToken cancellationToken = default);
 
     // === ISoftDeleteRangeProvider ===

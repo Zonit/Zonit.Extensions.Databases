@@ -178,7 +178,7 @@ internal sealed class IncludableQueryWrapper<TEntity, TProperty> : IIncludableQu
     public Task<int> CountAsync(CancellationToken cancellationToken = default)
         => _queryBuilder.CountAsync(cancellationToken);
 
-    public Task<int?> UpdateRangeAsync(Action<TEntity> updateAction, CancellationToken cancellationToken = default)
+    public Task<int> UpdateRangeAsync(Action<TEntity> updateAction, CancellationToken cancellationToken = default)
         => _queryBuilder.UpdateRangeAsync(updateAction, cancellationToken);
 
     public Task<int> DeleteRangeAsync(CancellationToken cancellationToken = default)
