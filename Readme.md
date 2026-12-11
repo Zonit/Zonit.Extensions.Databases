@@ -959,39 +959,12 @@ If the host uses ASP.NET Core health checks (`builder.Services.AddHealthChecks()
 
 #### Observability
 
-Startup migrations publish metrics and traces under the name of the assembly that holds the code, **`Zonit.Extensions.Databases`**, for every provider. With OpenTelemetry, subscribe with `.AddMeter("Zonit.Extensions.Databases")` and `.AddSource("Zonit.Extensions.Databases")`. The meter is created through the app's `IMeterFactory`, which every .NET host registers.
-
-| instrument | type | unit | attributes | answers |
-|---|---|---|---|---|
-| `zonit.databases.migration.duration` | histogram | `s` | `zonit.db_context.name`; `zonit.migration.outcome` = `up_to_date` \| `applied` \| `failed` \| `cancelled`; `error.type` with `failed` | how long the startup migration of each context took: from its start (the host start, or its first database use) until it was done. That covers the pending check, the wait for earlier migrations of the same database, and applying. In `Gated` mode it is the longest that a database use of the context waited. |
-| `zonit.databases.applied_migrations` | counter | `{migration}` | `zonit.db_context.name` | how many EF Core migrations a start applied, per context |
-
-- `zonit.db_context.name` is the full name of the DbContext type, and `error.type` the full name of the exception type.
-- Outcomes: `up_to_date` (nothing was pending), `applied`, `failed` (the migration threw), `cancelled` (the host stopped first; not an error).
-- The duration histogram advises bucket boundaries from 5 ms to 10 minutes.
-
-**Traces.** Each context's migration is one internal span, `migrate {Context}` (the short type name), with the attributes `zonit.db_context.name` and `zonit.migration.outcome`. It is a root span: the migration belongs to the application, not to the request that may have started it. EF Core's and SqlClient's own spans nest under it. On failure the span's status is `Error`, `error.type` is set and the exception is recorded as an event.
-
-**Cost.** With nobody listening nothing is measured: the duration takes its start timestamp only when the histogram has a listener, the span exists only when the activity source has one, and a recording that nobody listens to allocates nothing. The gate's open fast path, which every connection open of a gated context goes through, has no telemetry and allocates nothing.
-
-**Logs.** Source-generated messages, in the category `Zonit.Extensions.Databases.Migrations.MigrationGate`, with stable event ids from the 2100–2199 block. Zonit.Extensions.Databases owns 2000–2999. No message carries a connection string.
-
-| id | level | category | when |
-|---|---|---|---|
-| 2101 | Warning | `…Migrations.MigrationGate` | a `Gated` context's options lack the gate (`AddMigrationGate`): its migrations block startup instead |
-| 2111 | Information | `…Migrations.MigrationGate` | a context is about to apply its pending migrations (their count) |
-| 2112 | Information | `…Migrations.MigrationGate` | the same, when the pending migrations could not be read |
-| 2113 | Information | `…Migrations.MigrationGate` | a context's migrations were applied |
-| 2114 | Debug | `…Migrations.MigrationGate` | a context had nothing pending |
-| 2121 | Error | `…Migrations.MigrationGate` | a context's migration failed (the exception) |
-| 2122 | Critical | `…Migrations.MigrationGate` | `Gated`: the application stops because of that failure |
-| 2123 | Debug | `…Migrations.MigrationGate` | reading the pending migrations failed (the exception); the context migrates in its turn anyway |
-
-#### Upgrading from 1.1.3
-
-- The default changed from background migration to `Gated`. To keep the old behaviour, set `Mode = MigrationMode.Background`, per context or globally.
-- `MigrationOptions.UseBackgroundMigration` and `AddDbMigrationSqlServer<TContext>(bool)` were obsolete in 1.1.4 and are removed in 11.0.0. Replace `true` with `Mode = MigrationMode.Background` and `false` with `Mode = MigrationMode.Blocking`, set for that context (or `AddDbMigrationSqlServer<TContext>(MigrationMode)`).
-- Code that finds the library's `MigrationEvent<TContext>` hosted services by type name, to migrate before startup, finds them only in `Background` mode. In `Gated` mode it finds nothing and no longer holds up startup; the gate keeps the app off the old schema instead.
+Startup migrations publish the meter and the activity source **`Zonit.Extensions.Databases`** (with OpenTelemetry:
+`.AddMeter("Zonit.Extensions.Databases")` and `.AddSource("Zonit.Extensions.Databases")`): the migration duration and
+outcome per context, the number of migrations applied, and one root span `migrate {Context}` per context. They log in
+the category `Zonit.Extensions.Databases.Migrations.MigrationGate` with event ids 2101-2123. With nobody listening,
+nothing is measured or allocated. The instruments, their attributes and every log event are in
+[`Instruction/core/migrations.md`](Instruction/core/migrations.md#telemetry).
 
 
 ## :test_tube: Testing Your Repositories
@@ -1150,7 +1123,7 @@ Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10
 - **`modelBuilder.UseZonitValueObjects()` is removed** (a compile error that names the replacement): call
   `configurationBuilder.UseZonitValueObjectConventions()` in `ConfigureConventions`, which `DatabaseContextBase`
   already does. Explicit configuration in `OnModelCreating` wins over the conventions.
-- **Startup migrations** work as in 1.1.4 (see [Upgrading from 1.1.3](#upgrading-from-113) when coming from
+- **Startup migrations** work as in 1.1.4 (see [`upgrading.md`](Instruction/core/upgrading.md) when coming from
   an older 1.1.x): `Gated` is the default, and the obsolete `MigrationOptions.UseBackgroundMigration` and
   `AddDbMigrationSqlServer<TContext>(bool)` are removed; set `Mode` instead (`true` was `MigrationMode.Background`,
   `false` was `MigrationMode.Blocking`).

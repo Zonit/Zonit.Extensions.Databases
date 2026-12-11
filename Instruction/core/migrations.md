@@ -57,10 +57,32 @@ app.MapHealthChecks("/health/ready", new() { Predicate = c => c.Tags.Contains("r
 
 ## Telemetry
 
-- Meter and ActivitySource `Zonit.Extensions.Databases`: `.AddMeter("Zonit.Extensions.Databases")`,
-  `.AddSource("Zonit.Extensions.Databases")`.
-- `zonit.databases.migration.duration` (histogram, s) with `zonit.db_context.name` and `zonit.migration.outcome`
-  (`up_to_date`, `applied`, `failed`, `cancelled`); `zonit.databases.applied_migrations` (counter).
-- Span `migrate {Context}` per context, a root span.
-- Logs: category `Zonit.Extensions.Databases.Migrations.MigrationGate`, event ids 2101-2123 (2121 failed, 2122 app
-  stops). Zonit.Extensions.Databases owns ids 2000-2999.
+Meter and ActivitySource `Zonit.Extensions.Databases`, for every provider: `.AddMeter("Zonit.Extensions.Databases")`,
+`.AddSource("Zonit.Extensions.Databases")`. The meter comes from the host's `IMeterFactory`.
+
+| instrument | type | unit | attributes | measures |
+|---|---|---|---|---|
+| `zonit.databases.migration.duration` | histogram | `s` | `zonit.db_context.name`, `zonit.migration.outcome`, `error.type` when `failed` | one context's startup migration, from its start (host start or first database use) until done: the pending check, the wait for earlier migrations of the same database, and applying. In `Gated` mode, the longest a database use of the context waited. |
+| `zonit.databases.applied_migrations` | counter | `{migration}` | `zonit.db_context.name` | EF Core migrations a start applied, per context |
+
+- `zonit.db_context.name` is the DbContext type's full name; `error.type` the exception type's full name.
+- `zonit.migration.outcome`: `up_to_date` (nothing pending), `applied`, `failed`, `cancelled` (the host stopped first;
+  not an error). Bucket boundaries advised from 5 ms to 10 minutes.
+- Span `migrate {Context}` (short type name) per context, internal and a root span (the migration belongs to the app,
+  not to the request that may have started it); EF Core's and SqlClient's spans nest under it. On failure: status
+  `Error`, `error.type`, and the exception as an event.
+- Nobody listening, nothing measured or allocated; the gate's open fast path has no telemetry.
+
+Logs: source-generated, category `Zonit.Extensions.Databases.Migrations.MigrationGate`, no connection strings.
+Zonit.Extensions.Databases owns event ids 2000-2999.
+
+| id | level | when |
+|---|---|---|
+| 2101 | Warning | a `Gated` context's options lack the gate (`AddMigrationGate`): its migrations block startup instead |
+| 2111 | Information | a context is about to apply its pending migrations (their count) |
+| 2112 | Information | the same, when the pending migrations could not be read |
+| 2113 | Information | a context's migrations were applied |
+| 2114 | Debug | a context had nothing pending |
+| 2121 | Error | a context's migration failed (the exception) |
+| 2122 | Critical | `Gated`: the application stops because of that failure |
+| 2123 | Debug | reading the pending migrations failed (the exception); the context migrates in its turn anyway |

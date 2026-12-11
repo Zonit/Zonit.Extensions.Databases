@@ -37,6 +37,10 @@ parameter simply do not compile. Then check:
 7. Your `HasMaxLength`/`HasPrecision` on a value-object property now applies: the next migration may change columns.
 8. SQL Server 2019 or a lower compatibility level: set `Database:CompatibilityLevel` (sqlserver.md).
 9. Bulk operations honour `OrderBy`/`Skip`/`Take` (1.1.4 and earlier ignored them).
+10. From 1.1.3 or earlier: startup migrations are `Gated` by default, not background; set
+    `Mode = MigrationMode.Background` to keep the old behaviour. Code that finds the library's `MigrationEvent<TContext>`
+    hosted services by type name, to migrate before startup, finds them only in `Background` mode; in `Gated` mode the
+    gate keeps the app off the old schema instead.
 
 ## From 11.0.0-preview.1
 
