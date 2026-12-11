@@ -88,9 +88,9 @@ public sealed class ProviderIntegrationTests
         await using var services = Services<BlogContext>(provider, database);
         var factory = await SeedAsync(services);
         var notes = provider.Repository<Note, BlogContext>(factory, services);
-        var b = (await notes.Where(n => n.Name == "b").GetFirstAsync())!;
+        var b = (await notes.Where(n => n.Name == "b").FirstOrDefaultAsync())!;
         Assert.True(await notes.SoftDeleteAsync(b.Id));
-        var bDeletedAt = (await notes.AsQuery().OnlyDeleted().GetFirstAsync())!.DeletedAt;
+        var bDeletedAt = (await notes.AsQuery().OnlyDeleted().FirstOrDefaultAsync())!.DeletedAt;
 
         // The rows not deleted yet are a, c, d, e: the page is c and d.
         var deleted = await notes.OrderBy(n => n.Name).Skip(1).Take(2).SoftDeleteRangeAsync();
@@ -110,7 +110,7 @@ public sealed class ProviderIntegrationTests
         await using var services = Services<BlogContext>(provider, database);
         var factory = await SeedAsync(services);
         var notes = provider.Repository<Note, BlogContext>(factory, services);
-        var b = (await notes.Where(n => n.Name == "b").GetFirstAsync())!;
+        var b = (await notes.Where(n => n.Name == "b").FirstOrDefaultAsync())!;
         Assert.True(await notes.SoftDeleteAsync(b.Id));
 
         // A hard delete bypasses the soft-delete filter: the rows are a, b, c, d, e and the page is b and c.
@@ -173,7 +173,7 @@ public sealed class ProviderIntegrationTests
         await using var services = Services<BlogContext>(provider, database);
         var factory = await SeedAsync(services);
         var posts = provider.Repository<Post, BlogContext>(factory, services);
-        var first = (await posts.Where(p => p.Title == "first").GetFirstAsync())!;
+        var first = (await posts.Where(p => p.Title == "first").FirstOrDefaultAsync())!;
 
         Assert.True(await posts.SoftDeleteAsync(first.Id));
         Assert.Equal(["second"], (await posts.ToListAsync()).Select(p => p.Title));
@@ -230,7 +230,7 @@ public sealed class ProviderIntegrationTests
         Assert.Equal(["x", "y", "z"], second.Items[0].Comments.Select(c => c.Text).Order());
         Assert.Equal(2, second.TotalCount);
 
-        var first = (await posts.Where(p => p.Title == "first").GetFirstAsync())!;
+        var first = (await posts.Where(p => p.Title == "first").FirstOrDefaultAsync())!;
         Assert.True(await posts.SoftDeleteAsync(first.Id));
 
         var titles = await posts.OrderBy(p => p.Title).ToLastPageAsync(p => p.Title, 10);
@@ -249,7 +249,7 @@ public sealed class ProviderIntegrationTests
         var factory = await SeedAsync(services);
         var posts = provider.Repository<Post, BlogContext>(factory, services);
 
-        var post = (await posts.Include(p => p.Comments).ThenInclude(c => c.Author).Where(p => p.Title == "second").GetFirstAsync())!;
+        var post = (await posts.Include(p => p.Comments).ThenInclude(c => c.Author).Where(p => p.Title == "second").FirstOrDefaultAsync())!;
         Assert.NotSame(post.Comments[0].Author, post.Comments[1].Author);
 
         post.Title = "second, edited";
@@ -262,7 +262,7 @@ public sealed class ProviderIntegrationTests
             p.Hits = 3;
         });
 
-        var row = (await posts.Where(p => p.Id == post.Id).GetFirstAsync())!;
+        var row = (await posts.Where(p => p.Id == post.Id).FirstOrDefaultAsync())!;
         Assert.Equal("renamed", row.Title);
         Assert.Equal(3, row.Hits);
     }

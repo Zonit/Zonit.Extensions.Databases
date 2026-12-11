@@ -167,7 +167,7 @@ All query methods are available directly on the repository - no `AsQuery()` call
 
 ```csharp
 var blogs = await repo.Where(x => x.Title.Contains("C#")).ToListAsync();
-var firstBlog = await repo.Where(x => x.Title == "Hello").GetFirstAsync();
+var firstBlog = await repo.Where(x => x.Title == "Hello").FirstOrDefaultAsync();
 ```
 
 ### Eager Loading with Include / ThenInclude
@@ -177,25 +177,25 @@ var firstBlog = await repo.Where(x => x.Title == "Hello").GetFirstAsync();
 var post = await posts
     .Include(x => x.Blog)
     .Where(x => x.Id == postId)
-    .GetAsync();
+    .FirstOrDefaultAsync();
 
 // ThenInclude for nested navigation
 var post = await posts
     .Include(x => x.Blog)
         .ThenInclude(b => b.Category)
     .Where(x => x.Id == postId)
-    .GetAsync();
+    .FirstOrDefaultAsync();
 
 // Collection includes - ThenInclude continues from each element, as in EF Core
 var blog = await blogs
     .Include(x => x.Comments)
         .ThenInclude(c => c.Author)
-    .GetAsync();
+    .FirstOrDefaultAsync();
 
 // Filtered collection include
 var blog = await blogs
     .Include(x => x.Comments.Where(c => c.IsApproved))
-    .GetAsync();
+    .FirstOrDefaultAsync();
 ```
 
 `Include` loads navigations from the database. An extension property such as `Blog.User` above is not one (the
@@ -271,7 +271,7 @@ They replace `GetListAsync`, `GetListAsync<TDto>` and `SelectAsync` of 1.1.x, wh
 
 ### DTO Mapping
 
-The `<TDto>` forms (`ToListAsync<TDto>`, `GetAsync<TDto>`, `GetFirstAsync<TDto>`, `ToPageAsync<TDto>`,
+The `<TDto>` forms (`ToListAsync<TDto>`, `FirstOrDefaultAsync<TDto>`, `ToPageAsync<TDto>`,
 `ToLastPageAsync<TDto>`, `GetByIdAsync<TDto>`, `AddAsync<TDto>`) read the entities and then map them with the
 `IMappingService` registered in DI, resolved once per repository. Without one, `TDto` must be the entity type or one
 of its base types (the entity is returned as it is); any other `TDto` throws `InvalidOperationException`. Register
@@ -309,15 +309,15 @@ Choose per query:
 
 ```csharp
 // One statement with JOINs: a consistent snapshot
-var blog = await repo.Include(x => x.Comments).AsSingleQuery().GetFirstAsync();
+var blog = await repo.Include(x => x.Comments).AsSingleQuery().FirstOrDefaultAsync();
 
 // Split even when the context defaults to single queries
 var blogs = await repo.Include(x => x.Comments).AsSplitQuery().ToListAsync();
 ```
 
 Since EF Core 11 a split query throws `DbQueryConcurrencyException` when the rows change between its statements so
-that they can no longer be matched (EF Core 10 silently returned empty collections). The read methods (`GetAsync`,
-`GetFirstAsync`, `ToListAsync`, `AnyAsync`, `CountAsync`) then run the query once more on a new
+that they can no longer be matched (EF Core 10 silently returned empty collections). The read methods
+(`FirstOrDefaultAsync`, `ToListAsync`, `AnyAsync`, `CountAsync`) then run the query once more on a new
 context, as the [EF Core documentation](https://learn.microsoft.com/en-us/ef/core/what-is-new/ef-core-11.0/breaking-changes)
 recommends, and throw if it fails again. For a query that keeps failing on frequently changing data, use
 `AsSingleQuery()`.
@@ -437,7 +437,7 @@ var blog = await repo.GetByIdAsync(blogId);
 var blogDto = await repo.GetByIdAsync<BlogDto>(blogId);
 
 // First with filter
-var blog = await repo.Where(x => x.Title == "Hello").GetFirstAsync();
+var blog = await repo.Where(x => x.Title == "Hello").FirstOrDefaultAsync();
 
 // All
 var blogs = await repo.ToListAsync();
@@ -586,7 +586,7 @@ soft-deleted rows too. Your other query filters keep applying.
 
 | Method | Soft-deleted rows |
 |--------|-------------------|
-| Reads (`ToListAsync`, `GetFirstAsync`, `CountAsync`, `AnyAsync`, `GetByIdAsync`), `UpdateAsync(id, ...)` | Hidden; the fluent reads take `WithDeleted()` / `OnlyDeleted()` |
+| Reads (`ToListAsync`, `FirstOrDefaultAsync`, `CountAsync`, `AnyAsync`, `GetByIdAsync`), `UpdateAsync(id, ...)` | Hidden; the fluent reads take `WithDeleted()` / `OnlyDeleted()` |
 | `UpdateRangeAsync` | Same as the fluent reads |
 | `RestoreAsync` | Found and restored |
 | `DeleteAsync(id)` | Found and removed |
@@ -637,7 +637,7 @@ builder.Services.AddDatabaseExtension<UserModel, UserExtension>();
 var blog = await repo
     .Extension(x => x.User)  // Load User via extension
     .Where(x => x.Id == blogId)
-    .GetAsync();
+    .FirstOrDefaultAsync();
 
 Console.WriteLine(blog.User?.Name); // "Loaded from API"
 ```
@@ -680,7 +680,7 @@ var organization = await repo
     .Extension(x => x.Teams, t => t.Stats)                                 // every team
     .Extension(x => x.Teams.SelectMany(t => t.Members), m => m.Profile)    // every member of every team
     .Where(x => x.Id == organizationId)
-    .GetFirstAsync();
+    .FirstOrDefaultAsync();
 ```
 
 - The navigation is a path of properties: `x => x.Field`, `x => x.Post.Blog`, `x => x.Teams`, `x => x.Team.Members`,
@@ -1072,7 +1072,8 @@ What differs from SQL Server:
 ## :arrow_up: Upgrading to 11.0
 
 Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10.0`. Renamed methods are compile
-errors (`CS0619`) that name the replacement. These changes still compile, so check for them:
+errors (`CS0619`) that name the replacement (`GetAsync`/`GetFirstAsync` are `FirstOrDefaultAsync`). These changes
+still compile, so check for them:
 
 | Change in 11.0 | What to do |
 |---|---|

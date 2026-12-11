@@ -77,7 +77,7 @@ public class ExtensionLoadingTests
     {
         var tickets = Repository(services => services.AddDatabaseExtension<Person, SinglePersonExtension>());
 
-        var ticket = await tickets.Extension(t => t.Assignee).Where(t => t.Title == "a1").GetFirstAsync();
+        var ticket = await tickets.Extension(t => t.Assignee).Where(t => t.Title == "a1").FirstOrDefaultAsync();
 
         Assert.Equal("Ann", ticket!.Assignee?.Name);
     }
@@ -100,7 +100,7 @@ public class ExtensionLoadingTests
             services.AddDatabaseExtension<Person, SinglePersonExtension>();
             services.AddDatabaseExtension<Person, ShoutingPersonExtension>();
         });
-        var ticket = await tickets.Extension(t => t.Assignee).Where(t => t.Title == "a1").GetFirstAsync();
+        var ticket = await tickets.Extension(t => t.Assignee).Where(t => t.Title == "a1").FirstOrDefaultAsync();
         Assert.Equal("ANN", ticket!.Assignee?.Name);
     }
 
@@ -141,7 +141,7 @@ public class ExtensionLoadingTests
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => tickets.Extension(t => t.Assignee).Where(t => t.Title == "missing").ToListAsync());
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => tickets.Extension(t => t.Assignee).Where(t => t.Title == "missing").GetFirstAsync());
+            () => tickets.Extension(t => t.Assignee).Where(t => t.Title == "missing").FirstOrDefaultAsync());
     }
 
     [Fact]

@@ -29,7 +29,7 @@ var blogs = await repo.Extension(x => x.User).Where(x => x.IsPublished).ToListAs
 - One DI scope and one `InitializeManyAsync` call per `.Extension(...)` per read, with the distinct ids. Without an
   override, `InitializeManyAsync` calls `InitializeAsync` once per id.
 - A row whose property is already set, or whose id is `null`/`Guid.Empty`, is skipped.
-- Works on every read: `GetAsync`, `GetFirstAsync`, `ToListAsync`, pages.
+- Works on every read: `FirstOrDefaultAsync`, `ToListAsync`, pages.
 
 ## On included related entities
 
@@ -43,7 +43,7 @@ var org = await repo
     .Extension(x => x.Teams, t => t.Stats)                                // each team
     .Extension(x => x.Teams.SelectMany(t => t.Members), m => m.Profile)   // each member of each team
     .Where(x => x.Id == id)
-    .GetFirstAsync();
+    .FirstOrDefaultAsync();
 ```
 
 Paths: `x => x.Post.Blog`, `x => x.Teams`, `x => x.Team.Members`, `x => x.Teams.Select(t => t.Lead)`,

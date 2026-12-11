@@ -19,10 +19,10 @@ public class QueryContextDisposalTests
 
         var executors = new (string Name, Func<Task> Run)[]
         {
-            ("GetAsync", () => blogs.Where(b => b.Name == "blog").GetAsync()),
-            ("GetAsync<TDto>", () => blogs.Where(b => b.Name == "blog").GetAsync<Blog>()),
-            ("GetFirstAsync", () => blogs.GetFirstAsync()),
-            ("GetFirstAsync<TDto>", () => blogs.AsQuery().GetFirstAsync<Blog>()),
+            ("FirstOrDefaultAsync", () => blogs.Where(b => b.Name == "blog").FirstOrDefaultAsync()),
+            ("FirstOrDefaultAsync<TDto>", () => blogs.Where(b => b.Name == "blog").FirstOrDefaultAsync<Blog>()),
+            ("FirstOrDefaultAsync", () => blogs.FirstOrDefaultAsync()),
+            ("FirstOrDefaultAsync<TDto>", () => blogs.AsQuery().FirstOrDefaultAsync<Blog>()),
             ("ToListAsync", () => blogs.ToListAsync()),
             ("ToListAsync<TDto>", () => blogs.AsQuery().ToListAsync<Blog>()),
             ("ToListAsync (Include, paged)", () => blogs.Include(b => b.Posts).OrderBy(b => b.Name).Skip(0).Take(5).ToListAsync()),
@@ -50,7 +50,7 @@ public class QueryContextDisposalTests
         var factory = new TrackingFactory(CreateFactory(pooled: false));
         var blogs = new SqlServerRepository<Blog, CountingDbContext>(factory, new ServiceCollection().BuildServiceProvider());
 
-        var blog = await blogs.Include(b => b.Posts).ThenInclude(p => p.Comments).GetFirstAsync();
+        var blog = await blogs.Include(b => b.Posts).ThenInclude(p => p.Comments).FirstOrDefaultAsync();
 
         Assert.True(Assert.Single(factory.Created).IsDisposed);
         Assert.Equal(2, blog!.Posts.Count);
@@ -65,7 +65,7 @@ public class QueryContextDisposalTests
         services.AddDatabaseExtension<Editor, EditorExtension>();
         var notes = new SqlServerRepository<Note, CountingDbContext>(factory, services.BuildServiceProvider());
 
-        var single = await notes.Extension(n => n.Editor).GetFirstAsync();
+        var single = await notes.Extension(n => n.Editor).FirstOrDefaultAsync();
         var list = await notes.Extension(n => n.Editor).ToListAsync();
 
         Assert.Equal("loaded", single!.Editor?.Name);

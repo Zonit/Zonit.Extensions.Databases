@@ -347,7 +347,7 @@ public sealed class EditDeleteTrackingTests : IDisposable
     }
 
     private static Task<Post> LoadPostWithCommentAuthorsAsync(PostRepository repository)
-        => repository.Include(p => p.Comments).ThenInclude(c => c.Author).GetFirstAsync()!;
+        => repository.Include(p => p.Comments).ThenInclude(c => c.Author).FirstOrDefaultAsync()!;
 
     private static void RenameConcurrently(IDbContextFactory<BlogContext> factory, string title)
     {

@@ -13,35 +13,22 @@ public interface IExecutableQuery<TEntity> where TEntity : class
     // === SINGLE RESULT ===
 
     /// <summary>
-    /// Gets a single entity matching the query, or null if not found.
-    /// Equivalent to FirstOrDefault.
+    /// The first entity matching the query, or <see langword="null"/> when none matches, as LINQ's
+    /// <c>FirstOrDefault</c>. Order the query when more than one row can match: without an order the database picks
+    /// the row.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The entity or null.</returns>
-    Task<TEntity?> GetAsync(CancellationToken cancellationToken = default);
+    Task<TEntity?> FirstOrDefaultAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Gets a single entity mapped to DTO, or null if not found.
+    /// <see cref="FirstOrDefaultAsync(CancellationToken)"/> mapped to <typeparamref name="TDto"/> by the
+    /// registered <see cref="IMappingService"/>.
     /// </summary>
     /// <typeparam name="TDto">The DTO type to map to.</typeparam>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The DTO or null.</returns>
-    Task<TDto?> GetAsync<TDto>(CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Gets the first entity matching the query, or null if not found.
-    /// </summary>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The first entity or null.</returns>
-    Task<TEntity?> GetFirstAsync(CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Gets the first entity mapped to DTO, or null if not found.
-    /// </summary>
-    /// <typeparam name="TDto">The DTO type to map to.</typeparam>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The first DTO or null.</returns>
-    Task<TDto?> GetFirstAsync<TDto>(CancellationToken cancellationToken = default);
+    Task<TDto?> FirstOrDefaultAsync<TDto>(CancellationToken cancellationToken = default);
 
     // === MULTIPLE RESULTS ===
 
@@ -73,6 +60,32 @@ public interface IExecutableQuery<TEntity> where TEntity : class
         CancellationToken cancellationToken = default);
 
     // === REMOVED IN 11.0 ===
+    // GetAsync and GetFirstAsync were one operation under two names; it is FirstOrDefaultAsync, as in LINQ.
+
+    /// <summary>Removed in 11.0: use <see cref="FirstOrDefaultAsync(CancellationToken)"/>.</summary>
+    [Obsolete("GetAsync is FirstOrDefaultAsync() in 11.0: the same query (the first matching row, or null). Rename the call.", error: true)]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    Task<TEntity?> GetAsync(CancellationToken cancellationToken = default)
+        => FirstOrDefaultAsync(cancellationToken);
+
+    /// <summary>Removed in 11.0: use <see cref="FirstOrDefaultAsync{TDto}(CancellationToken)"/>.</summary>
+    [Obsolete("GetAsync<TDto> is FirstOrDefaultAsync<TDto>() in 11.0: the same query (the first matching row, or null). Rename the call.", error: true)]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    Task<TDto?> GetAsync<TDto>(CancellationToken cancellationToken = default)
+        => FirstOrDefaultAsync<TDto>(cancellationToken);
+
+    /// <summary>Removed in 11.0: use <see cref="FirstOrDefaultAsync(CancellationToken)"/>.</summary>
+    [Obsolete("GetFirstAsync is FirstOrDefaultAsync() in 11.0: the same query (the first matching row, or null). Rename the call.", error: true)]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    Task<TEntity?> GetFirstAsync(CancellationToken cancellationToken = default)
+        => FirstOrDefaultAsync(cancellationToken);
+
+    /// <summary>Removed in 11.0: use <see cref="FirstOrDefaultAsync{TDto}(CancellationToken)"/>.</summary>
+    [Obsolete("GetFirstAsync<TDto> is FirstOrDefaultAsync<TDto>() in 11.0: the same query (the first matching row, or null). Rename the call.", error: true)]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    Task<TDto?> GetFirstAsync<TDto>(CancellationToken cancellationToken = default)
+        => FirstOrDefaultAsync<TDto>(cancellationToken);
+
     // The 1.1.x list methods returned null for no rows. Their replacements return an empty list, so a call site that
     // checks for null (`?? []`, `is null`) would keep compiling with a silently changed meaning. They are kept only as
     // compile errors that name the replacement (and, for code compiled against 1.1.x, return an empty list).

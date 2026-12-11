@@ -314,11 +314,19 @@ public interface IDatabaseRepository<TEntity> where TEntity : class
         => ToListAsync(cancellationToken);
 
     /// <summary>
-    /// Gets the first entity.
+    /// The first entity, or <see langword="null"/> when there are none, as LINQ's <c>FirstOrDefault</c>. Without an
+    /// order the database picks the row: use <c>OrderBy(...).FirstOrDefaultAsync()</c> or
+    /// <c>Where(...).FirstOrDefaultAsync()</c> for a specific one.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>First entity or null if not found.</returns>
-    Task<TEntity?> GetFirstAsync(CancellationToken cancellationToken = default);
+    Task<TEntity?> FirstOrDefaultAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Removed in 11.0: use <see cref="FirstOrDefaultAsync(CancellationToken)"/>.</summary>
+    [Obsolete("GetFirstAsync is FirstOrDefaultAsync() in 11.0: the same query (the first row, or null). Rename the call.", error: true)]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    Task<TEntity?> GetFirstAsync(CancellationToken cancellationToken = default)
+        => FirstOrDefaultAsync(cancellationToken);
 
     /// <summary>
     /// Counts all entities.

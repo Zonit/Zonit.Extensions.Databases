@@ -28,7 +28,7 @@ internal class BlogExtensionBackground(
         var read = await _blogRepository
             .Extension(x => x.User)
             .Where(x => x.Id == createBlog.Id)
-            .GetAsync(stoppingToken);
+            .FirstOrDefaultAsync(stoppingToken);
 
         if (read is not null)
         {
@@ -43,7 +43,7 @@ internal class BlogExtensionBackground(
         var read2 = await _blogRepository
             .Extension(x => x.User)
             .Where(x => x.Id != createBlog.Id)
-            .GetAsync(stoppingToken);
+            .FirstOrDefaultAsync(stoppingToken);
 
         if (read2 is not null)
         {

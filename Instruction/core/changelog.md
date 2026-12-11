@@ -35,6 +35,8 @@ description: "Release notes of the 11.0 line: what each preview added or changed
   `[RequiresDynamicCode]`.
 - The core package no longer references `Microsoft.Extensions.Hosting` (the hosting abstractions it uses are part of
   the framework).
+- `GetAsync` and `GetFirstAsync` (and their `<TDto>` forms), one operation under two names, are
+  `FirstOrDefaultAsync`, as in LINQ and EF Core. The old names are compile errors (`CS0619`) that name it.
 - Docs: the `Culture` column's 10-character limit, DTO mapping, and a shorter Readme (upgrade notes in upgrading.md,
   telemetry tables in migrations.md).
 

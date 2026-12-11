@@ -219,8 +219,8 @@ public sealed class SoftDeleteFilterTests : IDisposable
         await SeedNotesAsync(factory);
         var repository = Repository<Folder, SoftDeleteContext>(factory);
 
-        var folder = await repository.AsQuery().Include(f => f.Notes).GetFirstAsync();
-        var folderWithDeleted = await repository.AsQuery().Include(f => f.Notes).WithDeleted().GetFirstAsync();
+        var folder = await repository.AsQuery().Include(f => f.Notes).FirstOrDefaultAsync();
+        var folderWithDeleted = await repository.AsQuery().Include(f => f.Notes).WithDeleted().FirstOrDefaultAsync();
 
         Assert.Equal("alive", Assert.Single(folder!.Notes).Text);
         Assert.Equal(2, folderWithDeleted!.Notes.Count);

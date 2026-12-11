@@ -95,7 +95,7 @@ public class IgnoreExtensionPropertiesTests
         }
 
         var orders = new SqlServerRepository<ShopOrder, ShopContext>(factory, null!);
-        var order = await orders.Include(o => o.Customer).GetFirstAsync();
+        var order = await orders.Include(o => o.Customer).FirstOrDefaultAsync();
 
         Assert.Equal("customer", order?.Customer?.Name);
     }

@@ -25,7 +25,7 @@ internal class BlogBackground(
         // Read - using Where (WhereFreeText requires full-text index on the table)
         var query = _blogRepository.AsQuery();
         query = query.Where(x => x.Title.Contains("Hello"));
-        var read = await query.GetFirstAsync(stoppingToken);
+        var read = await query.FirstOrDefaultAsync(stoppingToken);
 
         if (read is not null)
             _logger.LogInformation("Read: {Id} {Title} {Content} {Created}", read.Id, read.Title, read.Content, read.Created);
@@ -34,7 +34,7 @@ internal class BlogBackground(
 
         // Note: DTO mapping requires IMappingService registration
         // For production, register a mapping service (e.g., AutoMapper adapter)
-        // var dto = await _blogRepository.Where(x => x.Title == "Hello World").GetFirstAsync<BlogDto>(stoppingToken);
+        // var dto = await _blogRepository.Where(x => x.Title == "Hello World").FirstOrDefaultAsync<BlogDto>(stoppingToken);
 
         // Update
         if (read is not null)

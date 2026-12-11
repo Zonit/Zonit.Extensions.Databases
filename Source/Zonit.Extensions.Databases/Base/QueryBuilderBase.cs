@@ -313,10 +313,8 @@ internal abstract class QueryBuilderBase<TEntity> :
 
     // === IExecutableQuery (abstract - provider-specific) ===
 
-    public abstract Task<TEntity?> GetAsync(CancellationToken cancellationToken = default);
-    public abstract Task<TDto?> GetAsync<TDto>(CancellationToken cancellationToken = default);
-    public abstract Task<TEntity?> GetFirstAsync(CancellationToken cancellationToken = default);
-    public abstract Task<TDto?> GetFirstAsync<TDto>(CancellationToken cancellationToken = default);
+    public abstract Task<TEntity?> FirstOrDefaultAsync(CancellationToken cancellationToken = default);
+    public abstract Task<TDto?> FirstOrDefaultAsync<TDto>(CancellationToken cancellationToken = default);
     public abstract Task<IReadOnlyList<TEntity>> ToListAsync(CancellationToken cancellationToken = default);
     public abstract Task<IReadOnlyList<TDto>> ToListAsync<TDto>(CancellationToken cancellationToken = default);
     public abstract Task<IReadOnlyList<TResult>> ToListAsync<TResult>(

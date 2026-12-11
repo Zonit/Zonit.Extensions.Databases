@@ -41,10 +41,10 @@ public class TakeZeroTests
         var posts = new BlogRepository<Post>(BlogDatabase.CreateSeeded());
         var query = posts.OrderBy(p => p.Title).Take(0);
 
-        Assert.Null(await query.GetAsync());
-        Assert.Null(await query.GetAsync<Post>());
-        Assert.Null(await query.GetFirstAsync());
-        Assert.Null(await query.GetFirstAsync<Post>());
+        Assert.Null(await query.FirstOrDefaultAsync());
+        Assert.Null(await query.FirstOrDefaultAsync<Post>());
+        Assert.Null(await query.FirstOrDefaultAsync());
+        Assert.Null(await query.FirstOrDefaultAsync<Post>());
         Assert.Empty(await query.ToListAsync());
         Assert.Empty(await query.ToListAsync<Post>());
         Assert.Empty(await query.ToListAsync(p => p.Title));
@@ -58,7 +58,7 @@ public class TakeZeroTests
         var posts = new BlogRepository<Post>(new ThrowingContextFactory());
         var query = posts.Where(p => p.IsPublished).Take(0);
 
-        Assert.Null(await query.GetFirstAsync());
+        Assert.Null(await query.FirstOrDefaultAsync());
         Assert.Empty(await query.ToListAsync());
         Assert.Empty(await query.ToListAsync(p => p.Id));
         Assert.False(await query.AnyAsync());

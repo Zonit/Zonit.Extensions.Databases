@@ -159,17 +159,11 @@ internal sealed class IncludableQueryWrapper<TEntity, TProperty>
 
     // === IExecutableQuery (delegates to underlying builder) ===
 
-    public Task<TEntity?> GetAsync(CancellationToken cancellationToken = default)
-        => _queryBuilder.GetAsync(cancellationToken);
+    public Task<TEntity?> FirstOrDefaultAsync(CancellationToken cancellationToken = default)
+        => _queryBuilder.FirstOrDefaultAsync(cancellationToken);
 
-    public Task<TDto?> GetAsync<TDto>(CancellationToken cancellationToken = default)
-        => _queryBuilder.GetAsync<TDto>(cancellationToken);
-
-    public Task<TEntity?> GetFirstAsync(CancellationToken cancellationToken = default)
-        => _queryBuilder.GetFirstAsync(cancellationToken);
-
-    public Task<TDto?> GetFirstAsync<TDto>(CancellationToken cancellationToken = default)
-        => _queryBuilder.GetFirstAsync<TDto>(cancellationToken);
+    public Task<TDto?> FirstOrDefaultAsync<TDto>(CancellationToken cancellationToken = default)
+        => _queryBuilder.FirstOrDefaultAsync<TDto>(cancellationToken);
 
     public Task<IReadOnlyList<TEntity>> ToListAsync(CancellationToken cancellationToken = default)
         => _queryBuilder.ToListAsync(cancellationToken);

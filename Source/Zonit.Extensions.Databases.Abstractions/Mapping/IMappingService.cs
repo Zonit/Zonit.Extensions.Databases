@@ -2,7 +2,7 @@
 
 /// <summary>
 /// Maps entities to DTOs for the <c>TDto</c> overloads (<c>ToListAsync&lt;TDto&gt;</c>, <c>GetByIdAsync&lt;TDto&gt;</c>,
-/// <c>GetFirstAsync&lt;TDto&gt;</c>, <c>ToPageAsync&lt;TDto&gt;</c>, <c>AddAsync&lt;TDto&gt;</c>).
+/// <c>FirstOrDefaultAsync&lt;TDto&gt;</c>, <c>ToPageAsync&lt;TDto&gt;</c>, <c>AddAsync&lt;TDto&gt;</c>).
 /// </summary>
 /// <remarks>
 /// Register one in the service provider the repository is built from

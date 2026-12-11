@@ -21,7 +21,7 @@ public class NestedThenIncludeTests
             .Include(c => c.Post)
             .ThenInclude(p => p!.Blog)
             .ThenInclude(b => b!.Owner)
-            .GetFirstAsync();
+            .FirstOrDefaultAsync();
 
         Assert.NotNull(comment?.Post);
         Assert.NotNull(comment!.Post!.Blog);
@@ -37,7 +37,7 @@ public class NestedThenIncludeTests
             .Include(a => a.Blogs)
             .ThenInclude(b => b.Posts)
             .ThenInclude(p => p.Comments)
-            .GetFirstAsync();
+            .FirstOrDefaultAsync();
 
         var blog = Assert.Single(author!.Blogs);
         Assert.Equal(2, blog.Posts.Count);
@@ -54,7 +54,7 @@ public class NestedThenIncludeTests
             .ThenInclude(p => p!.Blog)
             .ThenInclude(b => b!.Owner)
             .ThenInclude(a => a!.Profile)
-            .GetFirstAsync();
+            .FirstOrDefaultAsync();
 
         Assert.Equal("bio", comment!.Post!.Blog!.Owner!.Profile?.Bio);
     }
@@ -70,7 +70,7 @@ public class NestedThenIncludeTests
             .ThenInclude(b => b!.Owner)
             .Include(c => c.Post)
             .ThenInclude(p => p!.Tags)
-            .GetFirstAsync();
+            .FirstOrDefaultAsync();
 
         Assert.NotNull(comment!.Post!.Blog!.Owner);
         Assert.Equal(2, comment.Post.Tags.Count);
@@ -104,7 +104,7 @@ public class NestedThenIncludeTests
             SqlServerProvider.Instance,
             PassThroughMappingService.Instance);
 
-        var comment = await query.GetFirstAsync();
+        var comment = await query.FirstOrDefaultAsync();
 
         Assert.Equal("owner", comment!.Post!.Blog!.Owner?.Name);
         Assert.Equal("visible", Assert.Single(comment.Post.Tags).Name);

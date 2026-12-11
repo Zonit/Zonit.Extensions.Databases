@@ -53,7 +53,7 @@ public sealed class QuerySplittingTests : IDisposable
     {
         var repository = new BlogRepository<Blog>(CreateFactory());
 
-        var blog = await repository.AsQuery().Include(b => b.Posts).GetFirstAsync();
+        var blog = await repository.AsQuery().Include(b => b.Posts).FirstOrDefaultAsync();
 
         Assert.Equal(2, blog!.Posts.Count);
         Assert.Equal(2, _selects.Count);
@@ -64,7 +64,7 @@ public sealed class QuerySplittingTests : IDisposable
     {
         var repository = new BlogRepository<Blog>(CreateFactory());
 
-        var blog = await repository.AsQuery().Include(b => b.Owner).GetFirstAsync();
+        var blog = await repository.AsQuery().Include(b => b.Owner).FirstOrDefaultAsync();
 
         Assert.Equal("owner", blog!.Owner!.Name);
         Assert.Equal(1, _selects.Count);
@@ -78,7 +78,7 @@ public sealed class QuerySplittingTests : IDisposable
         var comment = await repository.AsQuery()
             .Include(c => c.Post)
             .ThenInclude(p => p!.Tags)
-            .GetFirstAsync();
+            .FirstOrDefaultAsync();
 
         Assert.Equal(2, comment!.Post!.Tags.Count);
         Assert.Equal(2, _selects.Count);
@@ -111,7 +111,7 @@ public sealed class QuerySplittingTests : IDisposable
         var factory = CreateFactory(sqlite => sqlite.UseQuerySplittingBehavior(QuerySplittingBehavior.SingleQuery));
         var repository = new BlogRepository<Blog>(factory);
 
-        var blog = await repository.AsQuery().Include(b => b.Posts).GetFirstAsync();
+        var blog = await repository.AsQuery().Include(b => b.Posts).FirstOrDefaultAsync();
 
         Assert.Equal(2, blog!.Posts.Count);
         Assert.Equal(1, _selects.Count);
@@ -126,7 +126,7 @@ public sealed class QuerySplittingTests : IDisposable
     {
         var repository = new BlogRepository<Blog>(CreateFactory());
 
-        var blog = await repository.AsQuery().Include(b => b.Posts).AsSingleQuery().GetFirstAsync();
+        var blog = await repository.AsQuery().Include(b => b.Posts).AsSingleQuery().FirstOrDefaultAsync();
 
         Assert.Equal(2, blog!.Posts.Count);
         Assert.Equal(1, _selects.Count);
@@ -138,7 +138,7 @@ public sealed class QuerySplittingTests : IDisposable
         var factory = CreateFactory(sqlite => sqlite.UseQuerySplittingBehavior(QuerySplittingBehavior.SingleQuery));
         var repository = new BlogRepository<Blog>(factory);
 
-        var blog = await repository.AsQuery().AsSplitQuery().Include(b => b.Posts).GetFirstAsync();
+        var blog = await repository.AsQuery().AsSplitQuery().Include(b => b.Posts).FirstOrDefaultAsync();
 
         Assert.Equal(2, blog!.Posts.Count);
         Assert.Equal(2, _selects.Count);
@@ -151,7 +151,7 @@ public sealed class QuerySplittingTests : IDisposable
         var split = repository.AsQuery().Include(b => b.Posts);
 
         _ = split.AsSingleQuery();
-        await split.GetFirstAsync();
+        await split.FirstOrDefaultAsync();
 
         Assert.Equal(2, _selects.Count);
     }
@@ -181,7 +181,7 @@ public sealed class QuerySplittingTests : IDisposable
         var repository = new BlogRepository<Blog>(CreateFactory(interceptors: failure));
 
         await Assert.ThrowsAsync<DbQueryConcurrencyException>(
-            () => repository.AsQuery().Include(b => b.Posts).GetFirstAsync());
+            () => repository.AsQuery().Include(b => b.Posts).FirstOrDefaultAsync());
 
         Assert.Equal(2, failure.Thrown);
     }

@@ -27,7 +27,7 @@ public class IncludeCollectionTests
     {
         var authors = new BlogRepository<Author>(BlogDatabase.CreateSeeded());
 
-        var author = await authors.Include(a => a.Blogs).GetFirstAsync();
+        var author = await authors.Include(a => a.Blogs).FirstOrDefaultAsync();
 
         Assert.Equal("blog", Assert.Single(author!.Blogs).Name);
     }
@@ -50,7 +50,7 @@ public class IncludeCollectionTests
     {
         var authors = new BlogRepository<Author>(BlogDatabase.CreateSeeded());
 
-        var author = await authors.Include(a => a.Blogs).ThenInclude(b => b.Posts).GetFirstAsync();
+        var author = await authors.Include(a => a.Blogs).ThenInclude(b => b.Posts).FirstOrDefaultAsync();
 
         Assert.Equal(2, Assert.Single(author!.Blogs).Posts.Count);
     }
@@ -64,7 +64,7 @@ public class IncludeCollectionTests
         var comment = await comments
             .Include(c => c.Post)
             .ThenInclude(p => p!.Tags.Where(t => t.IsVisible))
-            .GetFirstAsync();
+            .FirstOrDefaultAsync();
 
         Assert.NotNull(comment?.Post);
         Assert.Equal("visible", Assert.Single(comment!.Post!.Tags).Name);
@@ -78,7 +78,7 @@ public class IncludeCollectionTests
         var blog = await blogs
             .Include(b => b.Posts.Where(p => p.IsPublished))
             .ThenInclude(p => p.Tags)
-            .GetFirstAsync();
+            .FirstOrDefaultAsync();
 
         var post = Assert.Single(blog!.Posts);
         Assert.Equal(2, post.Tags.Count);
@@ -90,7 +90,7 @@ public class IncludeCollectionTests
         var blogs = new BlogRepository<Blog>(BlogDatabase.CreateSeeded());
 
         // TProperty is List<Post>; ThenInclude binds to IncludableQueryExtensions.ThenInclude and receives a Post.
-        var blog = await blogs.Include(b => b.Posts).ThenInclude(p => p.Comments).GetFirstAsync();
+        var blog = await blogs.Include(b => b.Posts).ThenInclude(p => p.Comments).FirstOrDefaultAsync();
 
         Assert.Equal(2, blog!.Posts.Count);
         Assert.Equal("first", Assert.Single(blog.Posts.Single(p => p.IsPublished).Comments).Text);
@@ -101,7 +101,7 @@ public class IncludeCollectionTests
     {
         var blogs = new BlogRepository<Blog>(BlogDatabase.CreateSeeded());
 
-        var blog = await blogs.Include(b => b.Posts).ThenInclude(p => p.Tags.Where(t => t.IsVisible)).GetFirstAsync();
+        var blog = await blogs.Include(b => b.Posts).ThenInclude(p => p.Tags.Where(t => t.IsVisible)).FirstOrDefaultAsync();
 
         Assert.Equal("visible", Assert.Single(blog!.Posts.Single(p => p.IsPublished).Tags).Name);
     }
@@ -129,7 +129,7 @@ public class IncludeCollectionTests
     {
         var comments = new BlogRepository<Comment>(BlogDatabase.CreateSeeded());
 
-        var comment = await comments.Include(c => c.Post).ThenInclude(p => p!.Blog).GetFirstAsync();
+        var comment = await comments.Include(c => c.Post).ThenInclude(p => p!.Blog).FirstOrDefaultAsync();
 
         Assert.NotNull(comment?.Post?.Blog);
     }
@@ -139,7 +139,7 @@ public class IncludeCollectionTests
     {
         var blogs = new BlogRepository<Blog>(BlogDatabase.CreateSeeded());
 
-        var blog = await blogs.Include(b => b.Posts).GetFirstAsync();
+        var blog = await blogs.Include(b => b.Posts).FirstOrDefaultAsync();
 
         Assert.Equal(2, blog!.Posts.Count);
     }

@@ -595,9 +595,17 @@ public abstract class DatabaseRepository<TEntity> : IDatabaseRepository<TEntity>
     }
 
     /// <inheritdoc />
+    public Task<TEntity?> FirstOrDefaultAsync(CancellationToken cancellationToken = default)
+    {
+        return AsQuery().FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <summary>Removed in 11.0: use <see cref="FirstOrDefaultAsync(CancellationToken)"/>.</summary>
+    [Obsolete("GetFirstAsync is FirstOrDefaultAsync() in 11.0: the same query (the first row, or null). Rename the call.", error: true)]
+    [EditorBrowsable(EditorBrowsableState.Never)]
     public Task<TEntity?> GetFirstAsync(CancellationToken cancellationToken = default)
     {
-        return AsQuery().GetFirstAsync(cancellationToken);
+        return FirstOrDefaultAsync(cancellationToken);
     }
 
     /// <inheritdoc />

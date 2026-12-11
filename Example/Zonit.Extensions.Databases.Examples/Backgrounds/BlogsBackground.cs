@@ -44,7 +44,7 @@ internal class BlogsBackground(
         // Read first
         var blogFirst = await _blogsRepository
             .OrderBy(x => x.Id)
-            .GetFirstAsync(stoppingToken);
+            .FirstOrDefaultAsync(stoppingToken);
 
         if (blogFirst is not null)
             _logger.LogInformation("First blog: {Id} {Title} {Content} {Created}", blogFirst.Id, blogFirst.Title, blogFirst.Content, blogFirst.Created);

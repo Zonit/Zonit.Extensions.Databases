@@ -78,7 +78,7 @@ public class TestDatabaseTests
 
         var factory = database.GetRequiredService<IDbContextFactory<ShopContext>>();
         var repository = new ProductRepository(new RepositoryContext<ShopContext>(factory, database.Services));
-        Assert.Equal("Seeded", (await repository.GetFirstAsync())!.Name.Value);
+        Assert.Equal("Seeded", (await repository.FirstOrDefaultAsync())!.Name.Value);
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public class TestDatabaseTests
 
             var products = database.GetRequiredService<IProductRepository>();
             await products.AddAsync(new Product { Name = new Title("Kettle"), Price = 30m });
-            Assert.Equal(30m, (await products.GetFirstAsync())!.Price);
+            Assert.Equal(30m, (await products.FirstOrDefaultAsync())!.Price);
         }
 
         Assert.False(await DatabaseExistsAsync(isSqlServer, server, name));

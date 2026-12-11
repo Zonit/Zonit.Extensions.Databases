@@ -570,17 +570,7 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
     // === IExecutableQuery Implementation ===
 
-    public override Task<TEntity?> GetAsync(CancellationToken cancellationToken = default)
-        => GetFirstAsync(cancellationToken);
-
-    public override async Task<TDto?> GetAsync<TDto>(CancellationToken cancellationToken = default)
-        where TDto : default
-    {
-        var entity = await GetAsync(cancellationToken).ConfigureAwait(false);
-        return MappingService.Map<TDto>(entity);
-    }
-
-    public override async Task<TEntity?> GetFirstAsync(CancellationToken cancellationToken = default)
+    public override async Task<TEntity?> FirstOrDefaultAsync(CancellationToken cancellationToken = default)
     {
         if (IsEmptyPage)
             return null;
@@ -603,10 +593,10 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         return result;
     }
 
-    public override async Task<TDto?> GetFirstAsync<TDto>(CancellationToken cancellationToken = default)
+    public override async Task<TDto?> FirstOrDefaultAsync<TDto>(CancellationToken cancellationToken = default)
         where TDto : default
     {
-        var entity = await GetFirstAsync(cancellationToken).ConfigureAwait(false);
+        var entity = await FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         return MappingService.Map<TDto>(entity);
     }
 

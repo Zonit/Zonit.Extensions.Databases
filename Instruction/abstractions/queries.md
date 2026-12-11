@@ -1,5 +1,5 @@
 ---
-description: "Fluent reads: Where, Include/ThenInclude, ordering, ToListAsync (never null) with DTO and selector forms, GetAsync/GetFirstAsync, CountAsync/AnyAsync, soft-deleted rows, split queries and full-text search."
+description: "Fluent reads: Where, Include/ThenInclude, ordering, ToListAsync (never null) with DTO and selector forms, FirstOrDefaultAsync, CountAsync/AnyAsync, soft-deleted rows, split queries and full-text search."
 globs: "**/*Repository.cs"
 ---
 
@@ -10,7 +10,7 @@ Every read starts on the repository and ends in one executing call. Reads are no
 ```csharp
 IReadOnlyList<Blog> all     = await repo.ToListAsync();
 IReadOnlyList<Blog> drafts  = await repo.Where(x => x.IsDraft).OrderByDescending(x => x.Created).ToListAsync();
-Blog? one                   = await repo.Where(x => x.Id == id).GetAsync();       // FirstOrDefault; null if none
+Blog? one                   = await repo.Where(x => x.Id == id).FirstOrDefaultAsync(); // null if none
 Blog? byId                  = await repo.GetByIdAsync(id);                         // Guid or int key
 int count                   = await repo.Where(x => x.IsDraft).CountAsync();
 bool exists                 = await repo.Where(x => x.Title == title).AnyAsync();
@@ -36,7 +36,7 @@ BlogDto? dto                  = await repo.GetByIdAsync<BlogDto>(id);
 
 Prefer the selector form for lists that show a few columns: only those columns are read.
 
-The `<TDto>` forms (`ToListAsync<TDto>`, `GetAsync<TDto>`, `GetByIdAsync<TDto>`, `ToPageAsync<TDto>`, `AddAsync<TDto>`)
+The `<TDto>` forms (`ToListAsync<TDto>`, `FirstOrDefaultAsync<TDto>`, `GetByIdAsync<TDto>`, `ToPageAsync<TDto>`, `AddAsync<TDto>`)
 map the read entities with the `IMappingService` registered in DI. Without one, only the entity type or a base type
 of it works as `TDto`; any other type throws `InvalidOperationException`. An `IMappingService` implements
 `TDto? Map<TDto>(object? entity)` and `IReadOnlyList<TDto> MapList<TDto>(IEnumerable<object> entities)`, which never
@@ -50,7 +50,7 @@ var blog = await repo
         .ThenInclude(c => c.Author)
     .Include(x => x.Category)
     .Where(x => x.Id == id)
-    .GetAsync();
+    .FirstOrDefaultAsync();
 ```
 
 `ThenInclude` after a collection continues from each element (`IncludableQueryExtensions`, as in EF Core).
