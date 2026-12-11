@@ -569,15 +569,13 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
     // === IExecutableQuery Implementation ===
 
-    public override async Task<TEntity?> GetAsync(CancellationToken cancellationToken = default)
-    {
-        return await GetFirstAsync(cancellationToken);
-    }
+    public override Task<TEntity?> GetAsync(CancellationToken cancellationToken = default)
+        => GetFirstAsync(cancellationToken);
 
     public override async Task<TDto?> GetAsync<TDto>(CancellationToken cancellationToken = default)
         where TDto : default
     {
-        var entity = await GetAsync(cancellationToken);
+        var entity = await GetAsync(cancellationToken).ConfigureAwait(false);
         return MappingService.Map<TDto>(entity);
     }
 
@@ -607,7 +605,7 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     public override async Task<TDto?> GetFirstAsync<TDto>(CancellationToken cancellationToken = default)
         where TDto : default
     {
-        var entity = await GetFirstAsync(cancellationToken);
+        var entity = await GetFirstAsync(cancellationToken).ConfigureAwait(false);
         return MappingService.Map<TDto>(entity);
     }
 
@@ -638,7 +636,7 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     public override async Task<IReadOnlyList<TDto>> ToListAsync<TDto>(CancellationToken cancellationToken = default)
         where TDto : default
     {
-        var entities = await ToListAsync(cancellationToken);
+        var entities = await ToListAsync(cancellationToken).ConfigureAwait(false);
 
         // ?? []: a mapping service compiled against the 1.1.x contract may still return null for an empty input.
         return MappingService.MapList<TDto>(entities) ?? [];

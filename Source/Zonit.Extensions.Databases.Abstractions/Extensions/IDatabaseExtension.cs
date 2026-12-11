@@ -110,7 +110,7 @@ public interface IDatabaseExtension<TExtension> : IDatabaseExtension where TExte
 
     /// <inheritdoc />
     async Task<object?> IDatabaseExtension.InitializeAsync(Guid id, CancellationToken cancellationToken)
-        => await InitializeAsync(id, cancellationToken);
+        => await InitializeAsync(id, cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />
     async Task<IReadOnlyDictionary<Guid, object>> IDatabaseExtension.InitializeManyAsync(

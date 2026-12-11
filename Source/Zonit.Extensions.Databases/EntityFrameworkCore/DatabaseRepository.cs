@@ -97,7 +97,7 @@ public abstract class DatabaseRepository<TEntity> : IDatabaseRepository<TEntity>
     /// <inheritdoc />
     public async Task<TDto> AddAsync<TDto>(TEntity entity, CancellationToken cancellationToken = default)
     {
-        var added = await AddAsync(entity, cancellationToken);
+        var added = await AddAsync(entity, cancellationToken).ConfigureAwait(false);
         return _mappingService.Map<TDto>(added)
                ?? throw new InvalidOperationException($"Failed to map entity to {typeof(TDto).Name}");
     }
@@ -132,14 +132,14 @@ public abstract class DatabaseRepository<TEntity> : IDatabaseRepository<TEntity>
     /// <inheritdoc />
     public async Task<TDto?> GetByIdAsync<TDto>(int id, CancellationToken cancellationToken = default)
     {
-        var entity = await GetByIdAsync(id, cancellationToken);
+        var entity = await GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
         return _mappingService.Map<TDto>(entity);
     }
 
     /// <inheritdoc />
     public async Task<TDto?> GetByIdAsync<TDto>(Guid id, CancellationToken cancellationToken = default)
     {
-        var entity = await GetByIdAsync(id, cancellationToken);
+        var entity = await GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
         return _mappingService.Map<TDto>(entity);
     }
 
