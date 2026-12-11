@@ -15,7 +15,7 @@ public class QueryContextDisposalTests
     public async Task EveryExecutor_DisposesTheContextItCreates()
     {
         var factory = new TrackingFactory(CreateFactory(pooled: false));
-        var blogs = new SqlServerRepository<Blog, CountingDbContext>(factory);
+        var blogs = new SqlServerRepository<Blog, CountingDbContext>(factory, new ServiceCollection().BuildServiceProvider());
 
         var executors = new (string Name, Func<Task> Run)[]
         {
@@ -48,7 +48,7 @@ public class QueryContextDisposalTests
     public async Task Results_AreUsable_AfterTheContextIsDisposed()
     {
         var factory = new TrackingFactory(CreateFactory(pooled: false));
-        var blogs = new SqlServerRepository<Blog, CountingDbContext>(factory);
+        var blogs = new SqlServerRepository<Blog, CountingDbContext>(factory, new ServiceCollection().BuildServiceProvider());
 
         var blog = await blogs.Include(b => b.Posts).ThenInclude(p => p.Comments).GetFirstAsync();
 
@@ -78,7 +78,7 @@ public class QueryContextDisposalTests
     public async Task PooledFactory_SequentialReads_ReuseOnePooledContext()
     {
         var factory = new TrackingFactory(CreateFactory(pooled: true));
-        var blogs = new SqlServerRepository<Blog, CountingDbContext>(factory);
+        var blogs = new SqlServerRepository<Blog, CountingDbContext>(factory, new ServiceCollection().BuildServiceProvider());
 
         for (var i = 0; i < 5; i++)
         {
