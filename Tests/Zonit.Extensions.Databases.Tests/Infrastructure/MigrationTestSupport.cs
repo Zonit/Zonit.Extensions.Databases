@@ -385,7 +385,7 @@ public static class MigrationHosts
 
     /// <summary>
     /// Builds a host whose <typeparamref name="TContext"/> is registered with its own factory (Sqlite) plus
-    /// <c>AddDbMigrationSqlServer</c>, the way a consumer with its own options would.
+    /// <c>AddDbMigration</c>, the way a consumer with its own options would.
     /// </summary>
     /// <param name="mode">The per-context mode; <see langword="null"/> follows the global settings.</param>
     /// <param name="gate">Whether the options get <c>AddMigrationGate</c>.</param>
@@ -431,9 +431,9 @@ public static class MigrationHosts
         });
 
         if (mode is { } explicitMode)
-            services.AddDbMigrationSqlServer<TContext>(explicitMode);
+            services.AddDbMigration<TContext>(explicitMode);
         else
-            services.AddDbMigrationSqlServer<TContext>();
+            services.AddDbMigration<TContext>();
     }
 
     /// <summary>

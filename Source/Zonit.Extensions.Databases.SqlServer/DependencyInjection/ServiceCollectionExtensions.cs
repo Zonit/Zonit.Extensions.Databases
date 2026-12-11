@@ -220,29 +220,4 @@ public static class ServiceCollectionExtensions
                 configureSqlServer?.Invoke(sql);
             }),
             configureContext);
-
-    /// <summary>
-    /// Same as <see cref="DatabaseServiceCollectionExtensions.AddDbMigration{TContext}(IServiceCollection)"/>, which
-    /// applies to every provider: applies pending migrations of <typeparamref name="TContext"/> on startup.
-    /// </summary>
-    /// <typeparam name="TContext">The DbContext type.</typeparam>
-    /// <param name="services">The service collection.</param>
-    /// <returns>The service collection for chaining.</returns>
-    [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
-    public static IServiceCollection AddDbMigrationSqlServer<[DynamicallyAccessedMembers(DbContextMembers.Required)] TContext>(this IServiceCollection services) where TContext : DbContext
-        => services.AddDbMigration<TContext>();
-
-    /// <summary>
-    /// Same as <see cref="DatabaseServiceCollectionExtensions.AddDbMigration{TContext}(IServiceCollection, MigrationMode)"/>:
-    /// applies pending migrations of <typeparamref name="TContext"/> on startup in <paramref name="mode"/>.
-    /// </summary>
-    /// <typeparam name="TContext">The DbContext type.</typeparam>
-    /// <param name="services">The service collection.</param>
-    /// <param name="mode">How the migrations of this context are applied.</param>
-    /// <returns>The service collection for chaining.</returns>
-    [RequiresDynamicCode("EF Core migrations require dynamic code generation.")]
-    public static IServiceCollection AddDbMigrationSqlServer<[DynamicallyAccessedMembers(DbContextMembers.Required)] TContext>(
-        this IServiceCollection services,
-        MigrationMode mode) where TContext : DbContext
-        => services.AddDbMigration<TContext>(mode);
 }

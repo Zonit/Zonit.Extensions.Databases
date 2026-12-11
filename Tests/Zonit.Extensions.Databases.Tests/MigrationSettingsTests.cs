@@ -179,11 +179,11 @@ public class MigrationSettingsTests
     }
 
     [Fact]
-    public void AddDbMigrationSqlServer_RegistersOneMigrationServicePerContext()
+    public void AddDbMigration_AfterAddDbSqlServer_RegistersOneMigrationServicePerContext()
     {
         var services = Services();
         services.AddDbSqlServer<BlogDbContext>();
-        services.AddDbMigrationSqlServer<BlogDbContext>(MigrationMode.Background);
+        services.AddDbMigration<BlogDbContext>(MigrationMode.Background);
 
         using var provider = services.BuildServiceProvider();
 
