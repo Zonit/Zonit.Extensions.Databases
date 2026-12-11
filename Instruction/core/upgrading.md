@@ -97,4 +97,27 @@ No API change. The packages ship these AI-assistant docs.
 
 ## From 11.0.0-preview.3
 
-No API change. New guide: entities.md.
+| preview.3 | preview.4 |
+|---|---|
+| `IMappingService.MapList` returning `IReadOnlyList<TDto>?` | returns `IReadOnlyList<TDto>`, never `null`: change your implementation |
+| `MigrationOptions` (per-context migration settings) | `ContextMigrationOptions` |
+| `ServiceCollectionExtensions.AddDbSqlServer(...)` called statically | `SqlServerServiceCollectionExtensions` |
+| `AddDbMigrationSqlServer<T>(...)` | `AddDbMigration<T>(...)` |
+| `new DatabaseException(message, ...)` with more arguments | `new DatabaseException(message)` |
+| `SqlServerRepository<T, TContext>(IDbContextFactory<TContext>)` (also PostgreSQL) | `(RepositoryContext<TContext>)` or `(IDbContextFactory<TContext>, IServiceProvider)` |
+| `RepositoryContext<T>.CreateContext()` | `await CreateContextAsync()` |
+| `AddDbOptionsSqlServer()`/`AddDbOptionsPostgreSql()`, `To*ConnectionString()` | internal: `AddDbSqlServer`/`AddDbContextSqlServer` (PostgreSQL alike) bind the section |
+| `PassThroughMappingService`, `SoftDeleteBehavior`, `IncludeInfo.EntityType`/`PropertyType`, `DatabaseProvider.Name` | internal or removed; nothing replaces them |
+
+Then check:
+
+1. `RestoreAsync` is an extension (`SoftDeleteExtensions`): the same call compiles only for an `ISoftDeletable`
+   entity, and a mock needs `ISoftDeleteProvider<T>` (Moq: `mock.As<ISoftDeleteProvider<Blog>>()`).
+2. A project that used `Host`/`HostApplicationBuilder` only through this package references
+   `Microsoft.Extensions.Hosting` itself (ASP.NET Core apps already have it).
+3. `DeleteAsync` returns `false` for a missing row instead of throwing `DbUpdateConcurrencyException`.
+4. `GetServices<IDatabaseExtension>()` no longer lists the providers of `AddDatabaseExtension`; resolve
+   `IDatabaseExtension<T>`. Registered twice for one type, the last registration wins.
+5. `SqlServerRepository<TEntity, TContext>` no longer derives from `SqlServerRepository<TEntity>`.
+6. Code that finds `MigrationEvent<TContext>` by its full type name: it is
+   ``Zonit.Extensions.Databases.Migrations.MigrationEvent`1``.

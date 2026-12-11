@@ -9,7 +9,30 @@ description: "Release notes of the 11.0 line: what each preview added or changed
 - New guide `entities.md`: entities in our style (naming, the value object per column, a provider-generated `Guid`
   key, UTC `…At` times, a status enum instead of deleting rows) and which indexes to add or leave to EF Core.
 - The core guides also apply to `*DatabaseContext.cs` files, not only `*DbContext.cs`.
-- No API change.
+- Fixed:
+  - `UpsertAsync` decides insert or update by the stored row (soft-deleted ones included), writes owned types and
+    inserts only the given row, not the graph it holds.
+  - `DeleteAsync(entity)`/`DeleteAsync(id)` return `false` for a row that does not exist (also one deleted between the
+    lookup and the save) instead of throwing `DbUpdateConcurrencyException`; a changed concurrency token still throws.
+  - A stored `Culture` or `Color` that no longer parses reads as `Culture.Empty`/`Color.Transparent` instead of
+    failing the query.
+  - `Background` startup migrations: stopping the host cancels a migration still running and waits for it.
+  - `AddDatabaseExtension` twice for one type: the last registration wins for every lookup.
+  - `AddDbContextSqlServer`/`AddDbContextPostgreSql` called alone bind the `Database` section.
+- Faster reads: `IMappingService` is resolved once per repository, `.Extension(navigation, ...)` paths are parsed once
+  per query and the extensions of a read share one DI scope, the `OnlyDeleted()` predicate and the page tie-breaker
+  are built once, and a query without collections skips the splitting lookup.
+- API (see upgrading.md): `RestoreAsync` is a `SoftDeleteExtensions` extension for `ISoftDeletable` entities;
+  `IMappingService.MapList` returns a non-null list; `MigrationOptions` is `ContextMigrationOptions`; the SQL Server
+  `ServiceCollectionExtensions` is `SqlServerServiceCollectionExtensions`; `DatabaseException` has one constructor;
+  `AddDbMigrationSqlServer` is removed; the typed repositories keep two constructors; helpers that only the library
+  used are internal (`AddDbOptions*`, `To*ConnectionString`, `RepositoryContext.CreateContext()`,
+  `PassThroughMappingService`, `SoftDeleteBehavior`). `AddDatabaseExtension` no longer carries
+  `[RequiresDynamicCode]`.
+- The core package no longer references `Microsoft.Extensions.Hosting` (the hosting abstractions it uses are part of
+  the framework).
+- Docs: the `Culture` column's 10-character limit, DTO mapping, and a shorter Readme (upgrade notes in upgrading.md,
+  telemetry tables in migrations.md).
 
 ## 11.0.0-preview.3
 
