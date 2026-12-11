@@ -118,16 +118,17 @@ repository root. `sed -b` keeps CRLF line endings.
 | C17 | `IncludeInfo.EntityType`, `IncludeInfo.PropertyType`, `DatabaseProvider.Name` | removed; nothing replaces them | CS1061 |
 | C18 | the protected `SqlServerRepository<TEntity>(IDbContextFactory<DbContext>, IServiceProvider, bool)` constructor | derive from `SqlServerRepository<TEntity, TContext>` | CS1729 |
 
-C1, every file at once (other libraries' `GetAsync(url)` and `GetAsync(key, token)` do not match, because they take
-arguments):
+C1, every file at once. It renames calls with no argument or only a cancellation token; other libraries'
+`GetAsync(url)` and `GetAsync(key, token)` take more and do not match:
 
 ```bash
-git grep -lE '\.Get(First)?Async(<[^>]+>)?\([[:space:]]*([A-Za-z_]*[Tt]oken|ct)?[[:space:]]*\)' -- '*.cs' \
-  | xargs sed -b -i -E 's/\.Get(First)?Async(<[^>]+>)?\(([[:space:]]*([A-Za-z_]*[Tt]oken|ct)?[[:space:]]*)\)/.FirstOrDefaultAsync\2(\3)/g'
+git grep -lE '\.Get(First)?Async(<[^>]+>)?\([[:space:]]*([A-Za-z_]*[Tt]oken|ct|CancellationToken\.None|default)?[[:space:]]*\)' -- '*.cs' \
+  | xargs sed -b -i -E 's/\.Get(First)?Async(<[^>]+>)?\(([[:space:]]*([A-Za-z_]*[Tt]oken|ct|CancellationToken\.None|default)?[[:space:]]*)\)/.FirstOrDefaultAsync\2(\3)/g'
 ```
 
-After C1, a CS1061 "does not contain a definition for 'FirstOrDefaultAsync'" is a method of another type that only
-takes a token (your own service's `GetAsync(ct)`): restore that one call.
+After C1, an error that names `FirstOrDefaultAsync` with CS1929, CS0411 or CS1061 is a call to a `GetAsync()` of your
+own type (a service or a repository interface of your own), not of this package: restore that one call to `GetAsync`.
+A CS0619 that is left is a call with other arguments (named, or split over lines): rename it by hand.
 
 Searches for C2-C18 (`git grep -nE '<pattern>' -- '*.cs'`):
 
