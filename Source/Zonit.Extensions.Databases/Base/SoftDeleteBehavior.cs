@@ -7,7 +7,7 @@ namespace Zonit.Extensions.Databases;
 /// Set per query with <c>WithDeleted()</c> (<see cref="IncludeAll"/>) and <c>OnlyDeleted()</c>
 /// (<see cref="OnlyDeleted"/>); queries default to <see cref="ExcludeDeleted"/>.
 /// </remarks>
-public enum SoftDeleteBehavior
+internal enum SoftDeleteBehavior
 {
     /// <summary>
     /// Include all entities regardless of deletion status.

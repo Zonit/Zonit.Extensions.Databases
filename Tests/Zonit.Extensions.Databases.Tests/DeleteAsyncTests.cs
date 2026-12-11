@@ -479,7 +479,7 @@ public class DeleteAsyncTests
             .Order(StringComparer.Ordinal);
 
         Assert.Equal(
-            ["ISoftDeleteProvider`1", "ISoftDeleteRangeProvider`1", "SoftDeleteBehavior", "SoftDeleteExtensions", "SoftDeleteQueryFilter"],
+            ["ISoftDeleteProvider`1", "ISoftDeleteRangeProvider`1", "SoftDeleteExtensions", "SoftDeleteQueryFilter"],
             names);
     }
 
