@@ -67,6 +67,7 @@ The package major tracks .NET and EF Core:
 - **Extension Properties** - Load data from other services with one batched call per page, on the rows and on included related entities
 - **SQL Server and PostgreSQL** - The same repositories, queries and migrations on both providers
 - **Testing Helper** - Run your own context and repositories on SQLite in memory or a real server
+- **AI Assistant Instructions** - Guides for Claude, Cursor and Copilot installed into your repository at build time
 
 
 ## :star2: Quick Start
@@ -1233,6 +1234,38 @@ EF Core 11 changes that concern your own code rather than this library (see the
 - **`Url` reads relative URLs.** A stored relative URL reads back as stored instead of failing the query; a value that does not parse reads as `Url.Empty`.
 - **New value objects mapped:** `Percent` (`decimal(18,4)`), `Slug` (`varchar(120)`) and `UserAgent` (`varchar(512)`). A property switched to one of these types keeps an existing column through explicit configuration.
 
+
+## :robot: AI Assistant Instructions
+
+The packages carry short, example-first guides for AI assistants and **install them into your repository when you
+build**. The authored docs are in [`Instruction/`](Instruction/), one folder per package; each package installs only
+its own, so a project that references `Zonit.Extensions.Databases.SqlServer` gets the core, Abstractions and SQL
+Server guides, and `Zonit.Extensions.Databases.Testing` adds the testing guide.
+
+The installer writes into the workspace root (the nearest folder above the project holding `.git` or a solution file):
+
+| Output | Written when |
+|---|---|
+| `.zonit/extensions/databases/*.md` and a block in `.zonit/index.md` | an editor below is detected |
+| `.claude/skills/zonit-extensions-databases/SKILL.md` and a block in `CLAUDE.md` | `.claude/` or `CLAUDE.md` exists |
+| `.cursor/rules/zonit-databases*.mdc` | `.cursor/` exists |
+| `.github/instructions/zonit-databases-*.instructions.md` and a block in `.github/copilot-instructions.md` | `.vscode/`, `.github/instructions/` or `copilot-instructions.md` exists |
+
+Nothing is written when no editor is detected, or on CI (`ContinuousIntegrationBuild=true`). A file is rewritten only
+when its content changes, and the blocks between `<!-- ZONIT:databases START -->` and `END` never touch the rest of the
+file. Every project of a solution writes the same files, whichever packages it references. To drop the guide of a
+package you removed, delete `.zonit/extensions/databases/` and build.
+
+Knobs, in your `.csproj` or `Directory.Build.props`:
+
+```xml
+<PropertyGroup>
+  <ZonitDbInstructions>false</ZonitDbInstructions>          <!-- master off switch -->
+  <ZonitDbEditors>auto</ZonitDbEditors>                     <!-- auto | all | none | cursor;claude -->
+  <ZonitDbInstructionsRoot>.zonit</ZonitDbInstructionsRoot>  <!-- relocate the doc tree -->
+  <ZonitDbInstructionsAnchor>$(MSBuildThisFileDirectory)</ZonitDbInstructionsAnchor>
+</PropertyGroup>
+```
 
 ## :information_source: For more examples
 See the `Example` project included in the repository.

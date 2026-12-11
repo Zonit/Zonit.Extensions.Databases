@@ -1,0 +1,27 @@
+<Project>
+
+  <!--
+    Per-package entry point. Directory.Build.targets packs this one file into every package of this repository
+    as buildTransitive/<PackageId>.targets, which NuGet auto-imports for every consumer that installs the package
+    directly or transitively.
+
+    It contributes ONLY this package's documentation to the shared installer: the package's own
+    Instruction/extensions/databases/ folder, which holds just the docs of that package (packed from the repo's
+    Instruction/<package>/ folder). The folders of every installed package accumulate before any target runs, so
+    the consumer gets docs for exactly what it installed - see Zonit.Extensions.Databases.Instructions.targets.
+  -->
+
+  <ItemGroup>
+    <ZonitDbDocRoot Include="$(MSBuildThisFileDirectory)..\Instruction\extensions\databases" />
+  </ItemGroup>
+
+  <!--
+    Guard the IMPORT, not the target. Every package ships an identical copy of the shared installer, so without
+    this condition a second package's import would re-run the installer's property block and disable the
+    install target. Only the installer body is imported once; it resolves every path from <ZonitDbDocRoot>
+    items, never from its own MSBuildThisFileDirectory, so which package's copy is imported does not matter.
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)Zonit.Extensions.Databases.Instructions.targets"
+          Condition="'$(_ZonitDbInstallerSeen)' != 'true'" />
+
+</Project>

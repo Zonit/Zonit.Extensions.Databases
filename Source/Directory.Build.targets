@@ -12,4 +12,49 @@
       </_ProjectReferencesWithVersions>
     </ItemGroup>
   </Target>
+
+  <!--
+    ============================================================================
+    AI context delivery: ship the instruction docs and their MSBuild installer.
+    ============================================================================
+    Same mechanism as Zonit.Extensions: the authored markdown lives in the repo's Instruction/ folder (one
+    folder per package, browsable on GitHub, single source of truth) and is packed into the nupkg, where
+    buildTransitive/<PackageId>.targets projects it into the consumer's .zonit / .claude / .cursor / .github
+    surfaces at build time. See buildTransitive/Zonit.Extensions.Databases.Instructions.targets.
+
+    Every package packs only its own folder, flattened to Instruction/extensions/databases/, so the consumer's
+    .zonit/extensions/databases/ holds the docs of exactly the packages it installed. The stub is one file,
+    packed under each package's name: it only points the installer at the package's own folder.
+  -->
+  <PropertyGroup>
+    <ZonitDbInstructionFolder Condition="'$(MSBuildProjectName)' == 'Zonit.Extensions.Databases.Abstractions'">abstractions</ZonitDbInstructionFolder>
+    <ZonitDbInstructionFolder Condition="'$(MSBuildProjectName)' == 'Zonit.Extensions.Databases'">core</ZonitDbInstructionFolder>
+    <ZonitDbInstructionFolder Condition="'$(MSBuildProjectName)' == 'Zonit.Extensions.Databases.SqlServer'">sqlserver</ZonitDbInstructionFolder>
+    <ZonitDbInstructionFolder Condition="'$(MSBuildProjectName)' == 'Zonit.Extensions.Databases.PostgreSql'">postgresql</ZonitDbInstructionFolder>
+    <ZonitDbInstructionFolder Condition="'$(MSBuildProjectName)' == 'Zonit.Extensions.Databases.Testing'">testing</ZonitDbInstructionFolder>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(ZonitDbInstructionFolder)' != '' and '$(IsPackable)' != 'false'">
+    <None Include="$(MSBuildThisFileDirectory)buildTransitive\Zonit.Extensions.Databases.Instructions.targets"
+          Pack="true" PackagePath="buildTransitive\Zonit.Extensions.Databases.Instructions.targets" Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)buildTransitive\Zonit.Extensions.Databases.Package.targets"
+          Pack="true" PackagePath="buildTransitive\$(MSBuildProjectName).targets" Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)..\Instruction\$(ZonitDbInstructionFolder)\*.md"
+          Pack="true" PackagePath="Instruction\extensions\databases" Visible="false" />
+  </ItemGroup>
+
+  <!--
+    A package whose folder is missing or empty would ship an installer with nothing to install, silently.
+    Catch it at pack time. The docs' frontmatter is checked by InstructionDocsTests.
+  -->
+  <Target Name="ZonitDbValidateInstructionDocs"
+          BeforeTargets="Pack"
+          Condition="'$(ZonitDbInstructionFolder)' != '' and '$(IsPackable)' != 'false'">
+    <ItemGroup>
+      <_ZonitDbOwnDoc Include="$(MSBuildThisFileDirectory)..\Instruction\$(ZonitDbInstructionFolder)\*.md" />
+    </ItemGroup>
+    <Error Condition="'@(_ZonitDbOwnDoc)' == ''"
+           Text="$(MSBuildProjectName) maps to the instruction folder '$(ZonitDbInstructionFolder)', but Instruction\$(ZonitDbInstructionFolder)\ has no .md file." />
+  </Target>
+
 </Project>
