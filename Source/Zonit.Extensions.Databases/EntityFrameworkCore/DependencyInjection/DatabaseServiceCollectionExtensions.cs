@@ -98,9 +98,9 @@ public static class DatabaseServiceCollectionExtensions
     /// <remarks>
     /// Registered scoped as <see cref="IDatabaseExtension{TExtension}"/>, and as a keyed <see cref="IDatabaseExtension"/>
     /// that resolves the same instance, for the query builder. Called again for the same <typeparamref name="TExtension"/>,
-    /// the last registration wins for both.
+    /// the last registration wins for both. Both are closed-type registrations, so the method needs no dynamic code;
+    /// <typeparamref name="TImplementation"/> keeps its constructors for the trimmer.
     /// </remarks>
-    [RequiresDynamicCode("DI registration requires dynamic code for generic types.")]
     public static IServiceCollection AddDatabaseExtension<TExtension, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(this IServiceCollection services)
         where TExtension : class
         where TImplementation : class, IDatabaseExtension<TExtension>

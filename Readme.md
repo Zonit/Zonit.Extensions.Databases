@@ -1025,10 +1025,10 @@ app sets a full-text configuration.
 
 The packages are built with the trimming and AOT analyzers, and the library's own code has no unannotated warning.
 The entry points that need EF Core's dynamic features say so with `[RequiresUnreferencedCode]` and
-`[RequiresDynamicCode]`: `AddDbSqlServer`, `AddDbPostgreSql`, `AddDbMigration`, `AddDatabaseExtension`,
-`DatabaseContextBase` and the repositories. A trimmed or Native AOT app sees those warnings where it calls them;
-`TContext` of `RepositoryContext<TContext>` and `AddDbMigration<TContext>` carries EF Core's own trimming annotation,
-which any concrete context meets.
+`[RequiresDynamicCode]`: `AddDbSqlServer`, `AddDbPostgreSql`, `AddDbMigration`, `DatabaseContextBase` and the
+repositories. A trimmed or Native AOT app sees those warnings where it calls them. `TContext` of
+`RepositoryContext<TContext>` and `AddDbMigration<TContext>` carries EF Core's own trimming annotation, and
+`TImplementation` of `AddDatabaseExtension` keeps its constructors; any concrete class meets both.
 
 EF Core decides the rest. Its Native AOT support is experimental, needs queries precompiled from the app's source
 (`dotnet ef dbcontext optimize --precompile-queries --nativeaot`) and still reports trimming and AOT warnings when
