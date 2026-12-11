@@ -41,9 +41,10 @@ public abstract class DatabaseRepositoryContext<[DynamicallyAccessedMembers(DbCo
         => ContextFactory.CreateDbContextAsync(cancellationToken);
 
     /// <summary>
-    /// Creates a new database context instance.
+    /// Creates a new database context instance synchronously. Internal: applications use
+    /// <see cref="CreateContextAsync"/>, which does not block a thread on opening the connection.
     /// </summary>
     /// <returns>A new database context instance.</returns>
-    public TContext CreateContext()
+    internal TContext CreateContext()
         => ContextFactory.CreateDbContext();
 }
