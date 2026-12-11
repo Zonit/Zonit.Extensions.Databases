@@ -1,11 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Zonit.Extensions.Databases.SqlServer.Migrations;
+using Zonit.Extensions.Databases.Migrations;
 
 namespace Zonit.Extensions;
 
 /// <summary>
-/// Wires the <see cref="MigrationMode.Gated"/> wait into context options built outside <c>AddDbContextSqlServer</c>.
+/// Wires the <see cref="MigrationMode.Gated"/> wait into context options built outside <c>AddDbContextSqlServer</c> and
+/// <c>AddDbContextPostgreSql</c>.
 /// </summary>
 public static class MigrationGateExtensions
 {
@@ -13,7 +14,7 @@ public static class MigrationGateExtensions
     /// Makes every database use of <typeparamref name="TContext"/> wait until its startup migration has been applied,
     /// when the migration mode resolves to <see cref="MigrationMode.Gated"/>. Call it in your own
     /// <c>AddDbContextFactory</c> / <c>AddDbContext</c> options action for a context registered with
-    /// <c>AddDbMigrationSqlServer</c>. <c>AddDbSqlServer</c> and <c>AddDbContextSqlServer</c> already do this.
+    /// <c>AddDbMigration</c>. <c>AddDbSqlServer</c>, <c>AddDbPostgreSql</c> and their <c>AddDbContext*</c> already do this.
     /// </summary>
     /// <typeparam name="TContext">The DbContext type the options are for.</typeparam>
     /// <param name="optionsBuilder">The options being built.</param>
@@ -30,7 +31,7 @@ public static class MigrationGateExtensions
         ArgumentNullException.ThrowIfNull(optionsBuilder);
         ArgumentNullException.ThrowIfNull(serviceProvider);
 
-        // Registered by AddDbContextSqlServer and AddDbMigrationSqlServer; without them there is nothing to wait for.
+        // Registered by AddDbContext{Provider} and AddDbMigration; without them there is nothing to wait for.
         var interceptor = serviceProvider.GetService<MigrationGateInterceptor<TContext>>();
         if (interceptor is not null)
             optionsBuilder.AddInterceptors(interceptor);

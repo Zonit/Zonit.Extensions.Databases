@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
-namespace Zonit.Extensions.Databases.SqlServer.Migrations;
+namespace Zonit.Extensions.Databases.Migrations;
 
 /// <summary>
 /// What the application does with the startup migrations of a context. Resolved once, at runtime.
@@ -27,7 +27,7 @@ internal enum MigrationPlan
 }
 
 /// <summary>
-/// Registered by <c>AddDbMigrationSqlServer</c>: marks <typeparamref name="TContext"/> for startup migrations and
+/// Registered by <c>AddDbMigration</c>: marks <typeparamref name="TContext"/> for startup migrations and
 /// carries the migration routines, so that their dynamic-code requirement stays on the registration method.
 /// </summary>
 internal sealed class MigrationRegistration<TContext>(
@@ -560,7 +560,7 @@ internal sealed class MigrationGate<TContext>(IServiceProvider services) : IMigr
         }
     }
 
-    // Category: Zonit.Extensions.Databases.SqlServer.Migrations.MigrationGate, for every context.
+    // Category: Zonit.Extensions.Databases.Migrations.MigrationGate, for every context.
     private ILogger Logger
         => _logger ??= (ILogger?)services.GetService<ILoggerFactory>()?.CreateLogger<MigrationGate<TContext>>() ?? NullLogger.Instance;
 

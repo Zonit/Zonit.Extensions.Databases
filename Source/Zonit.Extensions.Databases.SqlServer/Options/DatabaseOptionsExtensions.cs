@@ -21,7 +21,7 @@ public static class DatabaseOptionsExtensions
     /// <item><see cref="DatabaseOptions.Raw"/>, when set, is returned unchanged and every other property is ignored.</item>
     /// <item>Otherwise the string is built with <see cref="SqlConnectionStringBuilder"/>, so values containing
     /// <c>;</c>, <c>=</c> or quotes (typically passwords) are quoted correctly: <see cref="DatabaseOptions.Server"/>
-    /// (with <see cref="DatabaseOptions.Port"/> as <c>server,port</c> unless it is 1433 or the server already names a
+    /// (with <see cref="DatabaseOptions.Port"/> as <c>server,port</c> unless it is unset, 1433, or the server already names a
     /// port), <see cref="DatabaseOptions.Name"/>, and <see cref="DatabaseOptions.User"/>/<see cref="DatabaseOptions.Password"/>
     /// when not empty.</item>
     /// <item>The keywords in <see cref="DatabaseOptions.Parameters"/> are applied last and override the values above.</item>
@@ -66,9 +66,9 @@ public static class DatabaseOptionsExtensions
         return builder.ConnectionString;
     }
 
-    private static string WithPort(string server, int port)
+    private static string WithPort(string server, int? port)
     {
-        if (port is <= 0 or DefaultSqlServerPort || server.Contains(','))
+        if (port is null or <= 0 or DefaultSqlServerPort || server.Contains(','))
             return server;
 
         return $"{server},{port}";

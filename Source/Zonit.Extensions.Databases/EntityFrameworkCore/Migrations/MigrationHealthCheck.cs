@@ -2,7 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 
-namespace Zonit.Extensions.Databases.SqlServer.Migrations;
+namespace Zonit.Extensions.Databases.Migrations;
 
 /// <summary>
 /// The state of a <see cref="MigrationGate{TContext}"/>, for the health check.

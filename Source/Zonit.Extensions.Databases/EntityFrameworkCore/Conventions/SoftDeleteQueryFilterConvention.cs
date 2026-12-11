@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Metadata.Conventions;
 
-namespace Zonit.Extensions.Databases.SqlServer.Extensions;
+namespace Zonit.Extensions.Databases.EntityFrameworkCore;
 
 /// <summary>
 /// Adds the <see cref="SoftDeleteQueryFilter.Name"/> query filter (<c>DeletedAt == null</c>) to every entity type
@@ -30,7 +30,7 @@ namespace Zonit.Extensions.Databases.SqlServer.Extensions;
 /// </remarks>
 [RequiresUnreferencedCode("EF Core isn't fully compatible with trimming.")]
 [RequiresDynamicCode("EF Core isn't fully compatible with NativeAOT.")]
-public sealed class SoftDeleteQueryFilterConvention : IModelFinalizingConvention
+internal sealed class SoftDeleteQueryFilterConvention : IModelFinalizingConvention
 {
     /// <inheritdoc />
     public void ProcessModelFinalizing(

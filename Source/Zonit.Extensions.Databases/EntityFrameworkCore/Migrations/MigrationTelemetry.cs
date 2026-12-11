@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
-namespace Zonit.Extensions.Databases.SqlServer.Migrations;
+namespace Zonit.Extensions.Databases.Migrations;
 
 /// <summary>
 /// How a startup migration of a context ended, as the <see cref="MigrationTelemetry.OutcomeTag"/> attribute.
@@ -37,7 +37,7 @@ internal enum MigrationOutcome
 internal sealed class MigrationTelemetry
 {
     /// <summary>The name of the meter and of the activity source: this assembly's name.</summary>
-    public const string Name = "Zonit.Extensions.Databases.SqlServer";
+    public const string Name = "Zonit.Extensions.Databases";
 
     /// <summary>Histogram, seconds: from the start of a context's startup migration until it is done.</summary>
     public const string DurationInstrument = "zonit.databases.migration.duration";

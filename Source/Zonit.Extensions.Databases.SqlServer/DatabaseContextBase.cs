@@ -34,7 +34,7 @@ public abstract class DatabaseContextBase(DbContextOptions options) : DbContext(
     /// <remarks>
     /// Bypass it per query with <c>WithDeleted()</c>/<c>OnlyDeleted()</c>, or with
     /// <c>IgnoreQueryFilters([SoftDeleteQueryFilter.Name])</c> in your own EF Core queries. See
-    /// <see cref="SoftDeleteQueryFilterConvention"/> for the entity types that are skipped.
+    /// <see cref="ModelBuilderExtensions.UseZonitSoftDeleteFilter"/> for the entity types that are skipped.
     /// </remarks>
     protected virtual bool EnableSoftDeleteFilter => true;
 
@@ -117,7 +117,7 @@ public abstract class DatabaseContextBase<TContext> : DbContext where TContext :
     /// <remarks>
     /// Bypass it per query with <c>WithDeleted()</c>/<c>OnlyDeleted()</c>, or with
     /// <c>IgnoreQueryFilters([SoftDeleteQueryFilter.Name])</c> in your own EF Core queries. See
-    /// <see cref="SoftDeleteQueryFilterConvention"/> for the entity types that are skipped.
+    /// <see cref="ModelBuilderExtensions.UseZonitSoftDeleteFilter"/> for the entity types that are skipped.
     /// </remarks>
     protected virtual bool EnableSoftDeleteFilter => true;
 

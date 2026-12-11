@@ -5,13 +5,12 @@ using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
-using Zonit.Extensions.Databases.SqlServer.Extensions;
 
-namespace Zonit.Extensions.Databases.SqlServer;
+namespace Zonit.Extensions.Databases.EntityFrameworkCore;
 
 /// <summary>
-/// SQL Server implementation of the query builder.
-/// Translates query state to EF Core queries with SQL Server-specific features.
+/// The EF Core query builder every provider shares: translates the query state into an EF Core query, with the
+/// provider-specific parts (full-text search) from a <see cref="DatabaseProvider"/>.
 /// </summary>
 /// <typeparam name="TEntity">The entity type being queried.</typeparam>
 /// <remarks>
@@ -34,42 +33,29 @@ namespace Zonit.Extensions.Databases.SqlServer;
 /// </remarks>
 [RequiresUnreferencedCode("EF Core and expression trees require unreferenced code.")]
 [RequiresDynamicCode("EF Core and expression trees require dynamic code generation.")]
-internal sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
+internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     where TEntity : class
 {
-    /// <summary>
-    /// Cached MethodInfo for SqlServerDbFunctionsExtensions.FreeText - initialized once at class load.
-    /// </summary>
-    private static readonly MethodInfo FreeTextMethod = typeof(SqlServerDbFunctionsExtensions)
-        .GetMethod(
-            nameof(SqlServerDbFunctionsExtensions.FreeText),
-            [typeof(DbFunctions), typeof(string), typeof(string)])!;
-
-    /// <summary>
-    /// Cached MethodInfo for SqlServerDbFunctionsExtensions.Contains - initialized once at class load.
-    /// </summary>
-    private static readonly MethodInfo ContainsMethod = typeof(SqlServerDbFunctionsExtensions)
-        .GetMethod(
-            nameof(SqlServerDbFunctionsExtensions.Contains),
-            [typeof(DbFunctions), typeof(string), typeof(string)])!;
-
     /// <summary>
     /// How many times a read runs when a split query fails with <see cref="DbQueryConcurrencyException"/>.
     /// </summary>
     private const int MaxReadAttempts = 2;
 
     private readonly IDbContextFactory<DbContext> _contextFactory;
+    private readonly DatabaseProvider _provider;
 
     /// <summary>
-    /// Creates a new SQL Server query builder.
+    /// Creates a new query builder.
     /// </summary>
-    public SqlServerQueryBuilder(
+    public DatabaseQueryBuilder(
         QueryState<TEntity> state,
         IServiceProvider serviceProvider,
-        IDbContextFactory<DbContext> contextFactory)
+        IDbContextFactory<DbContext> contextFactory,
+        DatabaseProvider provider)
         : base(state, serviceProvider)
     {
         _contextFactory = contextFactory;
+        _provider = provider;
     }
 
     /// <summary>
@@ -81,30 +67,7 @@ internal sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     /// <inheritdoc />
     protected override QueryBuilderBase<TEntity> CreateWithState(QueryState<TEntity> state)
     {
-        return new SqlServerQueryBuilder<TEntity>(state, ServiceProvider, _contextFactory);
-    }
-
-    /// <inheritdoc />
-    protected override Expression<Func<TEntity, bool>> BuildFullTextPredicate(
-        Expression<Func<TEntity, string>> propertySelector,
-        string searchTerm,
-        bool useContains)
-    {
-        var parameter = Expression.Parameter(typeof(TEntity), "x");
-        var property = Expression.Invoke(propertySelector, parameter);
-
-        // Use cached MethodInfo instead of runtime reflection for AOT compatibility
-        var method = useContains ? ContainsMethod : FreeTextMethod;
-
-        var efFunctions = Expression.Property(null, typeof(EF), nameof(EF.Functions));
-
-        var call = Expression.Call(
-            method,
-            efFunctions,
-            property,
-            Expression.Constant(searchTerm));
-
-        return Expression.Lambda<Func<TEntity, bool>>(call, parameter);
+        return new DatabaseQueryBuilder<TEntity>(state, ServiceProvider, _contextFactory, _provider);
     }
 
     /// <summary>
@@ -155,11 +118,7 @@ internal sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         IQueryable<TEntity> query = ApplySplitting(ApplySoftDelete(context.Set<TEntity>()), context, projection)
             .AsNoTracking();
 
-        // Apply filters
-        if (State.Filter is not null)
-        {
-            query = query.Where(State.Filter);
-        }
+        query = ApplyFilters(query, context);
 
         // Apply includes
         query = ApplyIncludes(query);
@@ -182,14 +141,26 @@ internal sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
     /// the paging of the state, so the rows are the ones a read of the same query returns. Includes and the projection
     /// do not change which rows are selected, so they are left out.
     /// </summary>
-    private IQueryable<TEntity> BuildBulkQuery(IQueryable<TEntity> query)
+    private IQueryable<TEntity> BuildBulkQuery(IQueryable<TEntity> query, DbContext context)
+        => ApplyPaging(ApplyOrderings(ApplyFilters(query, context)));
+
+    /// <summary>
+    /// Applies the <c>Where</c> filter and the full-text conditions, which the provider translates on
+    /// <paramref name="context"/>.
+    /// </summary>
+    private IQueryable<TEntity> ApplyFilters(IQueryable<TEntity> query, DbContext context)
     {
         if (State.Filter is not null)
         {
             query = query.Where(State.Filter);
         }
 
-        return ApplyPaging(ApplyOrderings(query));
+        foreach (var fullText in State.FullTextFilters)
+        {
+            query = query.Where(_provider.BuildFullTextPredicate<TEntity>(context, fullText));
+        }
+
+        return query;
     }
 
     /// <summary>
@@ -764,7 +735,7 @@ internal sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         // so only the selected page is updated. Tracked whatever the context's default tracking behavior is: the change
         // tracker then writes only the columns the action changed, and only the rows it changed, so a concurrent change
         // to another column is kept and the count is the number of rows actually updated.
-        var query = BuildBulkQuery(ApplySoftDelete(context.Set<TEntity>())).AsTracking();
+        var query = BuildBulkQuery(ApplySoftDelete(context.Set<TEntity>()), context).AsTracking();
 
         var entities = await query.ToListAsync(cancellationToken).ConfigureAwait(false);
 
@@ -795,7 +766,7 @@ internal sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
         // Ordering and paging apply, as in reads: only the selected page is deleted. EF Core translates a paged
         // ExecuteDelete by selecting the page's keys in a subquery.
-        query = BuildBulkQuery(query);
+        query = BuildBulkQuery(query, context);
 
         return await query.ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -816,7 +787,7 @@ internal sealed class SqlServerQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
 
         // Same rows as a read, as UpdateRangeAsync selects them: soft-deleted ones only with WithDeleted()/OnlyDeleted(),
         // ordering and paging apply, so a page is a page of the rows that are not deleted yet.
-        var query = BuildBulkQuery(ApplySoftDelete(context.Set<TEntity>())).AsTracking();
+        var query = BuildBulkQuery(ApplySoftDelete(context.Set<TEntity>()), context).AsTracking();
         var entities = await query.ToListAsync(cancellationToken).ConfigureAwait(false);
 
         var deletedAt = DateTimeOffset.UtcNow;

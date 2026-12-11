@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using System.Linq.Expressions;
+using Zonit.Extensions.Databases.EntityFrameworkCore;
 using Zonit.Extensions.Databases.SqlServer;
 using Zonit.Extensions.Databases.Tests.Entities;
 using Zonit.Extensions.Databases.Tests.Infrastructure;
@@ -98,10 +99,11 @@ public class NestedThenIncludeTests
             IsCollection = true
         });
 
-        var query = new SqlServerQueryBuilder<Comment>(
+        var query = new DatabaseQueryBuilder<Comment>(
             QueryState<Comment>.Empty.WithInclude(root),
             new ServiceCollection().BuildServiceProvider(),
-            new DbContextFactoryAdapter<BlogDbContext>(BlogDatabase.CreateSeeded()));
+            new DbContextFactoryAdapter<BlogDbContext>(BlogDatabase.CreateSeeded()),
+            SqlServerProvider.Instance);
 
         var comment = await query.GetFirstAsync();
 

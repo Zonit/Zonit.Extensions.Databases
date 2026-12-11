@@ -6,12 +6,7 @@ namespace Zonit.Extensions.Databases;
 /// Stores the state of include operations for query building.
 /// Supports nested ThenInclude chains.
 /// </summary>
-/// <remarks>
-/// Infrastructure for the provider packages (<c>Zonit.Extensions.Databases.SqlServer</c>), not an API for applications:
-/// it may change in any release. Applications use <see cref="IDatabaseRepository{TEntity}"/> and the query interfaces.
-/// </remarks>
-[System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
-public sealed class IncludeInfo
+internal sealed class IncludeInfo
 {
     /// <summary>
     /// The expression representing the navigation property to include.
@@ -66,12 +61,7 @@ public sealed class IncludeInfo
 /// <summary>
 /// Stores ordering information for query building.
 /// </summary>
-/// <remarks>
-/// Infrastructure for the provider packages (<c>Zonit.Extensions.Databases.SqlServer</c>), not an API for applications:
-/// it may change in any release. Applications use <see cref="IDatabaseRepository{TEntity}"/> and the query interfaces.
-/// </remarks>
-[System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
-public sealed class OrderingInfo
+internal sealed class OrderingInfo
 {
     /// <summary>
     /// The expression to order by.
@@ -94,12 +84,7 @@ public sealed class OrderingInfo
 /// Used to implement fluent API without mutation.
 /// </summary>
 /// <typeparam name="TEntity">The entity type being queried.</typeparam>
-/// <remarks>
-/// Infrastructure for the provider packages (<c>Zonit.Extensions.Databases.SqlServer</c>), not an API for applications:
-/// it may change in any release. Applications use <see cref="IDatabaseRepository{TEntity}"/> and the query interfaces.
-/// </remarks>
-[System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
-public sealed record QueryState<TEntity> where TEntity : class
+internal sealed record QueryState<TEntity> where TEntity : class
 {
     /// <summary>
     /// Empty query state with default values.
@@ -147,6 +132,12 @@ public sealed record QueryState<TEntity> where TEntity : class
     public QuerySplitting Splitting { get; init; }
 
     /// <summary>
+    /// The full-text conditions (<c>WhereFullText</c>, <c>WhereFreeText</c>), ANDed with <see cref="Filter"/>. The
+    /// provider translates them when the query runs, with the context at hand.
+    /// </summary>
+    public IReadOnlyList<FullTextFilter> FullTextFilters { get; init; } = [];
+
+    /// <summary>
     /// Which soft-deleted <see cref="ISoftDeletable"/> rows the query returns. Default:
     /// <see cref="SoftDeleteBehavior.ExcludeDeleted"/> (the soft-delete query filter applies).
     /// </summary>
@@ -162,6 +153,15 @@ public sealed record QueryState<TEntity> where TEntity : class
             : CombineExpressions(Filter, predicate);
 
         return this with { Filter = combined };
+    }
+
+    /// <summary>
+    /// Creates a new state with an added full-text condition.
+    /// </summary>
+    public QueryState<TEntity> WithFullText(FullTextFilter filter)
+    {
+        var newFilters = new List<FullTextFilter>(FullTextFilters) { filter };
+        return this with { FullTextFilters = newFilters };
     }
 
     /// <summary>

@@ -1,0 +1,15 @@
+<Project>
+  <!--
+    The packages of this repository ship together, and the provider packages use internals of
+    Zonit.Extensions.Databases. Pack writes each project reference as a dependency on that exact version
+    ([11.0.0]) instead of a minimum (11.0.0), so NuGet never resolves a provider package against another core
+    version: an application that mixes versions gets a restore error instead of a MissingMethodException.
+  -->
+  <Target Name="UseExactProjectReferenceVersions" AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Update="@(_ProjectReferencesWithVersions)" Condition="'%(_ProjectReferencesWithVersions.ProjectVersion)' != ''">
+        <ProjectVersion>[%(_ProjectReferencesWithVersions.ProjectVersion)]</ProjectVersion>
+      </_ProjectReferencesWithVersions>
+    </ItemGroup>
+  </Target>
+</Project>

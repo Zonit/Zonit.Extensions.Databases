@@ -5,8 +5,15 @@
 /// <c>Database:Contexts:{ContextTypeName}</c> section overrides them, key by key, for that context.
 /// </summary>
 /// <remarks>
+/// <para>
+/// Each provider reads its own options class, which adds the provider's settings to these and is bound from the same
+/// sections: <c>SqlServerDatabaseOptions</c> (Zonit.Extensions.Databases.SqlServer) and
+/// <c>PostgreSqlDatabaseOptions</c> (Zonit.Extensions.Databases.PostgreSql).
+/// </para>
+/// <para>
 /// The options are read when the DbContext options are built (once per application for a pooled or factory-registered
 /// context), so a change needs a restart.
+/// </para>
 /// </remarks>
 public class DatabaseOptions
 {
@@ -23,13 +30,13 @@ public class DatabaseOptions
     public string Server { get; init; } = string.Empty;
 
     /// <summary>
-    /// Port number. Default: 1433.
+    /// Port number. Default: <see langword="null"/>, the provider's default port (SQL Server 1433, PostgreSQL 5432).
     /// </summary>
     /// <remarks>
     /// SQL Server: a port other than 1433 is added to the server as <c>server,port</c>, unless <see cref="Server"/>
-    /// already contains one (<c>host,port</c>).
+    /// already contains one (<c>host,port</c>). PostgreSQL: written as the <c>Port</c> keyword.
     /// </remarks>
-    public int Port { get; init; } = 1433;
+    public int? Port { get; init; }
 
     /// <summary>
     /// Database name
@@ -51,16 +58,4 @@ public class DatabaseOptions
     /// A keyword set here overrides the value built from the other properties.
     /// </summary>
     public string Parameters { get; set; } = string.Empty;
-
-    /// <summary>
-    /// SQL Server compatibility level EF Core generates SQL for, for example <c>150</c> (SQL Server 2019),
-    /// <c>160</c> (2022) or <c>170</c> (2025). Default: <see langword="null"/>, EF Core's default, which is 160 since
-    /// EF Core 11.
-    /// </summary>
-    /// <remarks>
-    /// Set it to the compatibility level of the database when that is lower than 160 (SQL Server 2019, or a newer
-    /// server whose database is kept at a lower level): with 160 EF Core generates SQL such as <c>LEAST</c>/<c>GREATEST</c>
-    /// that older levels reject. It only changes the SQL EF Core generates, not the database.
-    /// </remarks>
-    public int? CompatibilityLevel { get; init; }
 }

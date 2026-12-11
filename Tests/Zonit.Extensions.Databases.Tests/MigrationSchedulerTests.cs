@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Zonit.Extensions.Databases.SqlServer.Migrations;
+using Zonit.Extensions.Databases.Migrations;
 using Zonit.Extensions.Databases.Tests.Infrastructure;
 using static Zonit.Extensions.Databases.Tests.Infrastructure.MigrationHosts;
 

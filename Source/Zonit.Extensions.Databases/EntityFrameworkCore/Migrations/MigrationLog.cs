@@ -1,9 +1,9 @@
 using Microsoft.Extensions.Logging;
 
-namespace Zonit.Extensions.Databases.SqlServer.Migrations;
+namespace Zonit.Extensions.Databases.Migrations;
 
 /// <summary>
-/// The startup-migration log messages, in the category <c>Zonit.Extensions.Databases.SqlServer.Migrations.MigrationGate</c>.
+/// The startup-migration log messages, in the category <c>Zonit.Extensions.Databases.Migrations.MigrationGate</c>.
 /// </summary>
 /// <remarks>
 /// The event ids and names are stable: filter and alert on them, not on the text. Never renumber one.
@@ -16,7 +16,7 @@ internal static partial class MigrationLog
         EventId = 2101,
         EventName = "MigrationGateNotWired",
         Level = LogLevel.Warning,
-        Message = "MigrationMode.Gated needs the migration gate in the options of {Context} (AddDbContextSqlServer, or " +
+        Message = "MigrationMode.Gated needs the migration gate in the options of {Context} (AddDbContextSqlServer, AddDbContextPostgreSql or " +
                   "options.AddMigrationGate<TContext>(serviceProvider)). Its migrations block startup instead " +
                   "(MigrationMode.Blocking).")]
     public static partial void GateNotWired(ILogger logger, string context);

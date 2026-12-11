@@ -9,19 +9,15 @@ namespace Zonit.Extensions.Databases;
 /// Implements all query interfaces and delegates execution to derived classes.
 /// </summary>
 /// <typeparam name="TEntity">The entity type being queried.</typeparam>
-/// <remarks>
-/// Infrastructure for the provider packages (<c>Zonit.Extensions.Databases.SqlServer</c>), not an API for applications:
-/// it may change in any release. Applications use <see cref="IDatabaseRepository{TEntity}"/> and the query interfaces.
-/// </remarks>
-[System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
-public abstract class QueryBuilderBase<TEntity> :
+internal abstract class QueryBuilderBase<TEntity> :
     IFilterableQuery<TEntity>,
     IOrderableQuery<TEntity>,
     IOrderedQuery<TEntity>,
     IPageableQuery<TEntity>,
     ISkippedQuery<TEntity>,
     IExecutableQuery<TEntity>,
-    ISoftDeleteRangeProvider<TEntity>
+    ISoftDeleteRangeProvider<TEntity>,
+    IFullTextQuery<TEntity>
     where TEntity : class
 {
     /// <summary>
@@ -121,9 +117,7 @@ public abstract class QueryBuilderBase<TEntity> :
         ArgumentNullException.ThrowIfNull(propertySelector);
         ArgumentException.ThrowIfNullOrWhiteSpace(searchTerm);
 
-        // Build CONTAINS expression - will be translated by provider
-        var predicate = BuildFullTextPredicate(propertySelector, searchTerm, useContains: true);
-        return (IFilterableQuery<TEntity>)CreateWithState(State.WithFilter(predicate));
+        return WithFullText(new FullTextFilter(propertySelector, searchTerm, FullTextMode.Search, Configuration: null));
     }
 
     public IFilterableQuery<TEntity> WhereFreeText(
@@ -133,18 +127,14 @@ public abstract class QueryBuilderBase<TEntity> :
         ArgumentNullException.ThrowIfNull(propertySelector);
         ArgumentException.ThrowIfNullOrWhiteSpace(searchTerm);
 
-        // Build FREETEXT expression - will be translated by provider
-        var predicate = BuildFullTextPredicate(propertySelector, searchTerm, useContains: false);
-        return (IFilterableQuery<TEntity>)CreateWithState(State.WithFilter(predicate));
+        return WithFullText(new FullTextFilter(propertySelector, searchTerm, FullTextMode.FreeText, Configuration: null));
     }
 
     /// <summary>
-    /// Builds a full-text search predicate. Override in provider-specific implementation.
+    /// Adds a full-text condition; the provider translates it when the query runs.
     /// </summary>
-    protected abstract Expression<Func<TEntity, bool>> BuildFullTextPredicate(
-        Expression<Func<TEntity, string>> propertySelector,
-        string searchTerm,
-        bool useContains);
+    public IFilterableQuery<TEntity> WithFullText(FullTextFilter filter)
+        => (IFilterableQuery<TEntity>)CreateWithState(State.WithFullText(filter));
 
     public IIncludableQuery<TEntity, TProperty> Include<TProperty>(
         Expression<Func<TEntity, TProperty?>> navigationPropertyPath)

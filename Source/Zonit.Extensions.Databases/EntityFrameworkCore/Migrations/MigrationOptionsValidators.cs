@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Options;
 
-namespace Zonit.Extensions.Databases.SqlServer.Migrations;
+namespace Zonit.Extensions.Databases.Migrations;
 
 /// <summary>
 /// Validates <see cref="DatabaseMigrationOptions"/> when it is read, at host start: an undefined

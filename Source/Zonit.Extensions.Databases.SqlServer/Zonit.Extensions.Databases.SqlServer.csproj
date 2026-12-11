@@ -3,23 +3,12 @@
 		<TargetFramework>net11.0</TargetFramework>
 		<PackageId>Zonit.Extensions.Databases.SqlServer</PackageId>
 		<Title>Zonit.Extensions.Databases.SqlServer</Title>
-		<Description>SQL Server provider for Zonit.Extensions.Databases - Entity Framework Core repository with fluent query API, ThenInclude, DTO mapping, and full-text search support.</Description>
+		<Description>SQL Server provider for Zonit.Extensions.Databases - Entity Framework Core repository with fluent query API, ThenInclude, DTO mapping, pagination, startup migrations and full-text search.</Description>
 		<PackageTags>Zonit;Repository;CRUD;Database;SqlServer;EFCore;EntityFramework;FluentAPI;ThenInclude</PackageTags>
-	</PropertyGroup>
-
-	<PropertyGroup>
-		<IsAotCompatible>true</IsAotCompatible>
-		<EnableTrimAnalyzer>true</EnableTrimAnalyzer>
-		<!-- Database:Migrations is bound by generated code, not by the reflection-based binder. -->
-		<EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
 	</PropertyGroup>
 
 	<ItemGroup>
 		<PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
-		<PackageReference Include="Microsoft.Extensions.Configuration.Binder" />
-		<PackageReference Include="Microsoft.Extensions.Hosting" />
-		<PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" />
-		<PackageReference Include="Zonit.Extensions" />
 	</ItemGroup>
 
 	<ItemGroup>

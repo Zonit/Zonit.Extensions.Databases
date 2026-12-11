@@ -1,9 +1,9 @@
 namespace Zonit.Extensions;
 
 /// <summary>
-/// Startup-migration defaults for every context registered with <c>AddDbSqlServer</c> or
-/// <c>AddDbMigrationSqlServer</c>. Set them with
-/// <see cref="ServiceCollectionExtensions.ConfigureDatabaseMigrations"/> or in configuration under
+/// Startup-migration defaults for every context registered with <c>AddDbSqlServer</c>, <c>AddDbPostgreSql</c> or
+/// <c>AddDbMigration</c>. Set them with
+/// <see cref="DatabaseServiceCollectionExtensions.ConfigureDatabaseMigrations"/> or in configuration under
 /// <see cref="SectionName"/> (<c>Database:Migrations:Mode</c>, <c>Database:Migrations:AutoMigrate</c>).
 /// </summary>
 /// <remarks>

@@ -3,15 +3,35 @@
 		<TargetFramework>net11.0</TargetFramework>
 		<PackageId>Zonit.Extensions.Databases</PackageId>
 		<Title>Zonit.Extensions.Databases</Title>
-		<Description>Core database repository library for .NET with fluent query API, DTO mapping, and external data extensions. Install the provider package, Zonit.Extensions.Databases.SqlServer.</Description>
+		<Description>Core of Zonit.Extensions.Databases: the Entity Framework Core repository, fluent query API, startup migrations and value-object conventions every provider shares. Install a provider package: Zonit.Extensions.Databases.SqlServer or Zonit.Extensions.Databases.PostgreSql.</Description>
 		<PackageTags>Zonit;Repository;CRUD;Database;Extensions;DTO;DataAccess;EntityFramework;EFCore;FluentAPI</PackageTags>
 	</PropertyGroup>
 
+	<PropertyGroup>
+		<!-- Database:Migrations is bound by generated code, not by the reflection-based binder. -->
+		<EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
+	</PropertyGroup>
+
 	<ItemGroup>
-		<PackageReference Include="Microsoft.EntityFrameworkCore" />
+		<PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+		<PackageReference Include="Microsoft.Extensions.Configuration.Binder" />
+		<PackageReference Include="Microsoft.Extensions.Hosting" />
+		<PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" />
+		<PackageReference Include="Zonit.Extensions" />
 	</ItemGroup>
 
 	<ItemGroup>
 		<ProjectReference Include="..\Zonit.Extensions.Databases.Abstractions\Zonit.Extensions.Databases.Abstractions.csproj" />
+	</ItemGroup>
+
+	<!--
+		The provider packages build on the internals of this one. They ship together and depend on this exact version
+		(see UseExactProjectReferenceVersions in Directory.Build.targets), so the internals never meet another version.
+	-->
+	<ItemGroup>
+		<InternalsVisibleTo Include="Zonit.Extensions.Databases.SqlServer" />
+		<InternalsVisibleTo Include="Zonit.Extensions.Databases.PostgreSql" />
+		<InternalsVisibleTo Include="Zonit.Extensions.Databases.Testing" />
+		<InternalsVisibleTo Include="Zonit.Extensions.Databases.Tests" />
 	</ItemGroup>
 </Project>

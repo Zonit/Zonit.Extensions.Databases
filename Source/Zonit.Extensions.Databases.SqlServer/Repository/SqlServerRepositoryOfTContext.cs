@@ -1,23 +1,19 @@
 using Microsoft.EntityFrameworkCore;
 using System.Diagnostics.CodeAnalysis;
+using Zonit.Extensions.Databases.EntityFrameworkCore;
 
 namespace Zonit.Extensions.Databases.SqlServer;
 
 /// <summary>
-/// SQL Server repository with a specific DbContext type.
-/// Use this when you need to derive from SqlServerRepository with a concrete DbContext.
+/// SQL Server repository with a specific DbContext type: <see cref="ContextFactory"/> and
+/// <see cref="CreateContextAsync"/> give the typed context to custom repository methods.
 /// </summary>
 /// <typeparam name="TEntity">The entity type this repository manages.</typeparam>
 /// <typeparam name="TContext">The specific DbContext type.</typeparam>
 /// <remarks>
 /// <para>
-/// Register your repository using <c>AddDbRepository</c> to enable automatic extension support:
-/// </para>
-/// <code>
-/// services.AddDbRepository&lt;IBlogRepository, BlogRepository&gt;();
-/// </code>
-/// <para>
-/// Your repository can have any dependencies in constructor - DI will inject them automatically.
+/// Register the repository like any service (<c>services.AddScoped&lt;IBlogRepository, BlogRepository&gt;()</c>);
+/// its constructor can take any other dependencies.
 /// </para>
 /// </remarks>
 /// <example>
@@ -68,7 +64,7 @@ public class SqlServerRepository<TEntity, TContext> : SqlServerRepository<TEntit
     /// Use the constructor with IServiceProvider for full extension support.
     /// </remarks>
     public SqlServerRepository(IDbContextFactory<TContext> contextFactory)
-        : base(new DbContextFactoryAdapter<TContext>(contextFactory), null, false)
+        : base(new DbContextFactoryAdapter<TContext>(contextFactory))
     {
         _typedContextFactory = contextFactory;
     }
@@ -82,7 +78,7 @@ public class SqlServerRepository<TEntity, TContext> : SqlServerRepository<TEntit
     /// Use this constructor to enable extension support (e.g., User loading via IDatabaseExtension).
     /// </remarks>
     public SqlServerRepository(IDbContextFactory<TContext> contextFactory, IServiceProvider serviceProvider)
-        : base(new DbContextFactoryAdapter<TContext>(contextFactory), serviceProvider, false)
+        : base(new DbContextFactoryAdapter<TContext>(contextFactory), serviceProvider)
     {
         _typedContextFactory = contextFactory;
     }
@@ -107,7 +103,7 @@ public class SqlServerRepository<TEntity, TContext> : SqlServerRepository<TEntit
     /// </code>
     /// </example>
     public SqlServerRepository(RepositoryContext<TContext> context)
-        : base(new DbContextFactoryAdapter<TContext>(context.ContextFactory), context.ServiceProvider, false)
+        : base(new DbContextFactoryAdapter<TContext>(context.ContextFactory), context.ServiceProvider)
     {
         _typedContextFactory = context.ContextFactory;
     }

@@ -616,7 +616,8 @@ builder.Services.AddTransient<IBlogRepository, BlogRepository>();
 
 ### Connection Settings
 
-`AddDbSqlServer` reads the `Database` configuration section (`DatabaseOptions`):
+`AddDbSqlServer` reads the `Database` configuration section (`SqlServerDatabaseOptions`: the connection settings of
+`DatabaseOptions` and SQL Server's own `CompatibilityLevel`):
 
 ```json
 {
@@ -633,13 +634,16 @@ builder.Services.AddTransient<IBlogRepository, BlogRepository>();
 ```
 
 - The connection string is built with `SqlConnectionStringBuilder`, so a password containing `;` or quotes works. A
-  `Port` other than 1433 is added as `Server,Port`. The keywords in `Parameters` are applied last and override the
+  `Port` other than 1433 is added as `Server,Port`; leave it out for the default. The keywords in `Parameters` are applied last and override the
   values above; an unknown keyword fails at startup.
 - `Raw` takes a complete connection string; the other connection settings are then ignored.
 - `CompatibilityLevel`: EF Core 11 generates SQL for SQL Server 2022 (compatibility level 160) by default, for example
   `GREATEST`/`LEAST` for `Math.Max`/`Math.Min`. On SQL Server 2019, or a database kept at a lower level, set it (for
   example `150`). Leave it out to use EF Core's default.
 - The settings are read once, when the DbContext options are built: a change needs a restart.
+- To set them in code, configure `SqlServerDatabaseOptions` (`services.Configure<SqlServerDatabaseOptions>(...)`).
+  `DatabaseOptions` is bound from the same section for code that reads the shared settings, but configuring it in code
+  does not change the connection.
 
 **One connection per context.** A context's own section, `Database:Contexts:{ContextTypeName}`, overrides the shared
 settings key by key, so one plugin's context can use another database or server:
@@ -775,7 +779,7 @@ An invalid value stops the host when it starts. A value that does not convert (`
 
 #### Contexts registered with your own options
 
-`AddDbSqlServer` and `AddDbContextSqlServer` put the gate (a connection interceptor) into the context options. If you register the context yourself and call `AddDbMigrationSqlServer`, add the gate to your options:
+`AddDbSqlServer` and `AddDbContextSqlServer` put the gate (a connection interceptor) into the context options. If you register the context yourself and call `AddDbMigration`, add the gate to your options:
 
 ```csharp
 services.AddDbContextFactory<MyContext>((serviceProvider, options) =>
@@ -783,7 +787,7 @@ services.AddDbContextFactory<MyContext>((serviceProvider, options) =>
     options.UseSqlServer(connectionString);
     options.AddMigrationGate<MyContext>(serviceProvider);
 });
-services.AddDbMigrationSqlServer<MyContext>(); // or AddDbMigrationSqlServer<MyContext>(MigrationMode.Blocking)
+services.AddDbMigration<MyContext>(); // or AddDbMigration<MyContext>(MigrationMode.Blocking)
 ```
 
 Without the gate, `Gated` falls back to `Blocking` and logs a warning. Once a context's migrations are applied, the gate costs one completed-check per connection open.
@@ -794,7 +798,7 @@ If the host uses ASP.NET Core health checks (`builder.Services.AddHealthChecks()
 
 #### Observability
 
-Startup migrations publish metrics and traces under the name of the assembly that holds the code, **`Zonit.Extensions.Databases.SqlServer`**. With OpenTelemetry, subscribe with `.AddMeter("Zonit.Extensions.Databases.SqlServer")` and `.AddSource("Zonit.Extensions.Databases.SqlServer")`. The meter is created through the app's `IMeterFactory`, which every .NET host registers.
+Startup migrations publish metrics and traces under the name of the assembly that holds the code, **`Zonit.Extensions.Databases`**, for every provider. With OpenTelemetry, subscribe with `.AddMeter("Zonit.Extensions.Databases")` and `.AddSource("Zonit.Extensions.Databases")`. The meter is created through the app's `IMeterFactory`, which every .NET host registers.
 
 | instrument | type | unit | attributes | answers |
 |---|---|---|---|---|
@@ -809,18 +813,18 @@ Startup migrations publish metrics and traces under the name of the assembly tha
 
 **Cost.** With nobody listening nothing is measured: the duration takes its start timestamp only when the histogram has a listener, the span exists only when the activity source has one, and a recording that nobody listens to allocates nothing. The gate's open fast path, which every connection open of a gated context goes through, has no telemetry and allocates nothing.
 
-**Logs.** Source-generated messages, in the category `Zonit.Extensions.Databases.SqlServer.Migrations.MigrationGate`, with stable event ids from the 2100–2199 block. Zonit.Extensions.Databases owns 2000–2999. No message carries a connection string.
+**Logs.** Source-generated messages, in the category `Zonit.Extensions.Databases.Migrations.MigrationGate`, with stable event ids from the 2100–2199 block. Zonit.Extensions.Databases owns 2000–2999. No message carries a connection string.
 
 | id | level | category | when |
 |---|---|---|---|
-| 2101 | Warning | `…SqlServer.Migrations.MigrationGate` | a `Gated` context's options lack the gate (`AddMigrationGate`): its migrations block startup instead |
-| 2111 | Information | `…SqlServer.Migrations.MigrationGate` | a context is about to apply its pending migrations (their count) |
-| 2112 | Information | `…SqlServer.Migrations.MigrationGate` | the same, when the pending migrations could not be read |
-| 2113 | Information | `…SqlServer.Migrations.MigrationGate` | a context's migrations were applied |
-| 2114 | Debug | `…SqlServer.Migrations.MigrationGate` | a context had nothing pending |
-| 2121 | Error | `…SqlServer.Migrations.MigrationGate` | a context's migration failed (the exception) |
-| 2122 | Critical | `…SqlServer.Migrations.MigrationGate` | `Gated`: the application stops because of that failure |
-| 2123 | Debug | `…SqlServer.Migrations.MigrationGate` | reading the pending migrations failed (the exception); the context migrates in its turn anyway |
+| 2101 | Warning | `…Migrations.MigrationGate` | a `Gated` context's options lack the gate (`AddMigrationGate`): its migrations block startup instead |
+| 2111 | Information | `…Migrations.MigrationGate` | a context is about to apply its pending migrations (their count) |
+| 2112 | Information | `…Migrations.MigrationGate` | the same, when the pending migrations could not be read |
+| 2113 | Information | `…Migrations.MigrationGate` | a context's migrations were applied |
+| 2114 | Debug | `…Migrations.MigrationGate` | a context had nothing pending |
+| 2121 | Error | `…Migrations.MigrationGate` | a context's migration failed (the exception) |
+| 2122 | Critical | `…Migrations.MigrationGate` | `Gated`: the application stops because of that failure |
+| 2123 | Debug | `…Migrations.MigrationGate` | reading the pending migrations failed (the exception); the context migrates in its turn anyway |
 
 #### Upgrading from 1.1.3
 
@@ -894,8 +898,10 @@ Version 11 targets `net11.0` and EF Core 11 only; 1.1.x stays on `net8.0`-`net10
   pending is ready right after its check. Only migrations of the same database run one at a time, in registration
   order; different databases migrate in parallel. `Blocking` startup takes as long as the slowest database. A
   migration that uses a context of another database now waits for it instead of failing.
-- **Observability**: startup migrations publish the meter and activity source `Zonit.Extensions.Databases.SqlServer`
-  and log with event ids 2101–2123 (see [Observability](#observability)). The log messages keep their text.
+- **Observability**: startup migrations publish the meter and activity source `Zonit.Extensions.Databases`
+  and log with event ids 2101–2123 in the category `Zonit.Extensions.Databases.Migrations.MigrationGate` (see
+  [Observability](#observability)). The log messages keep their text. 11.0.0-preview.1 used
+  `Zonit.Extensions.Databases.SqlServer` and `Zonit.Extensions.Databases.SqlServer.Migrations.MigrationGate`.
 - **Settings validation**: a number that is not a mode in `Database:Migrations:Mode` (`"7"`) now fails with
   `OptionsValidationException` instead of `InvalidOperationException`.
 - **Soft-deleted rows are hidden** in contexts deriving from `DatabaseContextBase` (see

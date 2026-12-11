@@ -12,8 +12,8 @@ namespace Zonit.Extensions.Databases;
 /// <see cref="ISoftDeletable.DeletedAt"/>.</para>
 /// <para>They call the provider through <see cref="ISoftDeleteProvider{TEntity}"/> and
 /// <see cref="ISoftDeleteRangeProvider{TEntity}"/>, which the repositories and queries of
-/// <c>Zonit.Extensions.Databases.SqlServer</c> implement. On another implementation of the repository or query
-/// interfaces they throw <see cref="NotSupportedException"/>.</para>
+/// <c>Zonit.Extensions.Databases.SqlServer</c> and <c>Zonit.Extensions.Databases.PostgreSql</c> implement. On another
+/// implementation of the repository or query interfaces they throw <see cref="NotSupportedException"/>.</para>
 /// </remarks>
 public static class SoftDeleteExtensions
 {
@@ -128,5 +128,5 @@ public static class SoftDeleteExtensions
 
     private static NotSupportedException NotSupported(object implementation, string hook) => new(
         $"{implementation.GetType().Name} does not support soft delete: it does not implement {hook}. "
-        + "The repositories and queries of Zonit.Extensions.Databases.SqlServer do.");
+        + "The repositories and queries of Zonit.Extensions.Databases.SqlServer and .PostgreSql do.");
 }

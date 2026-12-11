@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Zonit.Extensions.Databases.SqlServer;
-using Zonit.Extensions.Databases.SqlServer.Migrations;
+using Zonit.Extensions.Databases.Migrations;
 using Zonit.Extensions.Databases.Tests.Infrastructure;
 
 namespace Zonit.Extensions.Databases.Tests.SqlServer;

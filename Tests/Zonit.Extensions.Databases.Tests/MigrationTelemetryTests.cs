@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Zonit.Extensions.Databases.SqlServer.Migrations;
+using Zonit.Extensions.Databases.Migrations;
 using Zonit.Extensions.Databases.Tests.Infrastructure;
 using static Zonit.Extensions.Databases.Tests.Infrastructure.MigrationHosts;
 
@@ -42,7 +42,7 @@ public class BrokenTelemetryMigration : Migration
 
 public class MigrationTelemetryTests
 {
-    private const string Category = "Zonit.Extensions.Databases.SqlServer.Migrations.MigrationGate";
+    private const string Category = "Zonit.Extensions.Databases.Migrations.MigrationGate";
 
     [Fact]
     public async Task AppliedThenUpToDate_RecordDurationAppliedMigrationsSpansAndLogEvents()
@@ -154,9 +154,9 @@ public class MigrationTelemetryTests
     [Fact]
     public void MeterAndActivitySource_AreNamedAfterTheAssembly()
     {
-        Assert.Equal("Zonit.Extensions.Databases.SqlServer", typeof(MigrationTelemetry).Assembly.GetName().Name);
-        Assert.Equal("Zonit.Extensions.Databases.SqlServer", MigrationTelemetry.Name);
-        Assert.Equal("Zonit.Extensions.Databases.SqlServer", MigrationTelemetry.ActivitySource.Name);
+        Assert.Equal("Zonit.Extensions.Databases", typeof(MigrationTelemetry).Assembly.GetName().Name);
+        Assert.Equal("Zonit.Extensions.Databases", MigrationTelemetry.Name);
+        Assert.Equal("Zonit.Extensions.Databases", MigrationTelemetry.ActivitySource.Name);
 
         using var services = new ServiceCollection().AddMetrics().BuildServiceProvider();
         using var metrics = new MetricCollector(services.GetRequiredService<IMeterFactory>());

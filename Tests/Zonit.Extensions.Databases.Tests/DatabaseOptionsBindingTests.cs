@@ -1,12 +1,14 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Zonit.Extensions.Databases.SqlServer;
 
 namespace Zonit.Extensions.Databases.Tests;
 
 /// <summary>
-/// <c>AddDbOptionsSqlServer</c> binds every <see cref="DatabaseOptions"/> property, init-only ones included. The
-/// SqlServer project binds configuration with the source generator, which intercepts this call too.
+/// <c>AddDbOptionsSqlServer</c> binds every <see cref="SqlServerDatabaseOptions"/> property, init-only ones included,
+/// and <see cref="DatabaseOptions"/> from the same section. The core project binds configuration with the source
+/// generator, which would intercept a plain Bind call too.
 /// </summary>
 public class DatabaseOptionsBindingTests
 {
@@ -32,7 +34,7 @@ public class DatabaseOptionsBindingTests
         services.AddDbOptionsSqlServer();
 
         using var provider = services.BuildServiceProvider();
-        var options = provider.GetRequiredService<IOptions<DatabaseOptions>>().Value;
+        var options = provider.GetRequiredService<IOptions<SqlServerDatabaseOptions>>().Value;
 
         Assert.Equal("Server=raw;Database=raw", options.Raw);
         Assert.Equal("db.example.com", options.Server);
@@ -42,5 +44,23 @@ public class DatabaseOptionsBindingTests
         Assert.Equal("secret", options.Password);
         Assert.Equal("Encrypt=True", options.Parameters);
         Assert.Equal(150, options.CompatibilityLevel);
+
+        var shared = provider.GetRequiredService<IOptions<DatabaseOptions>>().Value;
+        Assert.Equal("db.example.com", shared.Server);
+        Assert.Equal(1444, shared.Port);
+    }
+
+    [Fact]
+    public void AddDbOptionsSqlServer_PortUnset_IsNull()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Database:Server"] = "db" })
+            .Build());
+        services.AddDbOptionsSqlServer();
+
+        using var provider = services.BuildServiceProvider();
+
+        Assert.Null(provider.GetRequiredService<IOptions<SqlServerDatabaseOptions>>().Value.Port);
     }
 }

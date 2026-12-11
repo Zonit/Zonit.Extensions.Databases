@@ -11,7 +11,8 @@ namespace Zonit.Extensions.Databases;
 /// </remarks>
 /// <typeparam name="TEntity">The root entity type.</typeparam>
 /// <typeparam name="TProperty">The type of the included property.</typeparam>
-internal sealed class IncludableQueryWrapper<TEntity, TProperty> : IIncludableQuery<TEntity, TProperty>, ISoftDeleteRangeProvider<TEntity>
+internal sealed class IncludableQueryWrapper<TEntity, TProperty>
+    : IIncludableQuery<TEntity, TProperty>, ISoftDeleteRangeProvider<TEntity>, IFullTextQuery<TEntity>
     where TEntity : class
 {
     private readonly QueryBuilderBase<TEntity> _queryBuilder;
@@ -37,6 +38,9 @@ internal sealed class IncludableQueryWrapper<TEntity, TProperty> : IIncludableQu
         _queryBuilder = queryBuilder;
         _path = path;
     }
+
+    /// <inheritdoc />
+    public IFilterableQuery<TEntity> WithFullText(FullTextFilter filter) => _queryBuilder.WithFullText(filter);
 
     // === IIncludableQuery (ThenInclude support) ===
 

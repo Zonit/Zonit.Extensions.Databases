@@ -8,8 +8,8 @@ namespace Zonit.Extensions.Databases;
 /// extensions call.
 /// </summary>
 /// <remarks>
-/// <para>Infrastructure for the provider packages (<c>Zonit.Extensions.Databases.SqlServer</c>), not an API for
-/// applications: it may change in any release. Applications call <c>SoftDeleteAsync</c> on an
+/// <para>Infrastructure for the provider packages (<c>Zonit.Extensions.Databases.SqlServer</c> and
+/// <c>.PostgreSql</c>), not an API for applications: it may change in any release. Applications call <c>SoftDeleteAsync</c> on an
 /// <see cref="IDatabaseRepository{TEntity}"/>, which compiles only for an <see cref="ISoftDeletable"/> entity.</para>
 /// <para>A repository implements this for every entity type, so it cannot carry that constraint: an implementation
 /// throws <see cref="InvalidOperationException"/> when <typeparamref name="TEntity"/> does not implement

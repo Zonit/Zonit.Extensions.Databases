@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 
-namespace Zonit.Extensions.Databases.SqlServer.Migrations;
+namespace Zonit.Extensions.Databases.Migrations;
 
 /// <summary>
 /// Schedules startup migrations across every context type and host in the process.
@@ -22,8 +22,8 @@ namespace Zonit.Extensions.Databases.SqlServer.Migrations;
 /// <b>Apply.</b> Migrations of one database run one at a time, in the order the contexts started (registration order
 /// for the host start); migrations of different databases run in parallel. So a database that does not exist yet is
 /// created once, by the first migration in its lane. Concurrent <c>CREATE DATABASE</c> is the race this prevents, and
-/// SQL Server serializes the migrations of one database anyway (EF Core's <c>sp_getapplock</c> on
-/// <c>__EFMigrationsLock</c>).
+/// the database serializes the migrations of one database anyway (EF Core's migration lock: <c>sp_getapplock</c> on
+/// SQL Server, a lock table on PostgreSQL).
 /// </description></item>
 /// </list>
 /// </remarks>
@@ -135,7 +135,8 @@ internal sealed class MigrationTicket(Task previous, TaskCompletionSource done, 
 /// <c>Host</c> or <c>Filename</c> for other providers) and the database (<c>Initial Catalog</c>, <c>Database</c>),
 /// case-insensitive. For the server: without the protocol prefix and the default port 1433, with <c>.</c>,
 /// <c>(local)</c>, <c>localhost</c>, <c>127.0.0.1</c> and the machine name as one host; <c>(localdb)\Instance</c> stays as
-/// it is. Sqlite: the file. A connection string that does not parse is its own key, as a whole.
+/// it is. PostgreSQL: <c>Host</c>, with <c>Port</c> unless it is the default 5432. Sqlite: the file. A connection string
+/// that does not parse is its own key, as a whole.
 /// </para>
 /// <para>
 /// Two contexts whose connections name the same database differently (an IP address and a DNS name) get different keys
@@ -176,8 +177,22 @@ internal static class DatabaseKey
         if (!TryParse(connectionString, values))
             return connectionString.Trim().ToLowerInvariant();
 
-        return Combine(NormalizeServer(Find(values, ServerKeywords)), Find(values, DatabaseKeywords));
+        var server = Find(values, ServerKeywords);
+
+        // Npgsql (and other providers) give the port as its own keyword; SqlClient has none and puts it after a comma.
+        if (server is not null
+            && !server.Contains(',')
+            && values.TryGetValue("port", out var port)
+            && port.Trim() is { Length: > 0 } explicitPort
+            && explicitPort != DefaultPostgreSqlPort)
+        {
+            server = $"{server},{explicitPort}";
+        }
+
+        return Combine(NormalizeServer(server), Find(values, DatabaseKeywords));
     }
+
+    private const string DefaultPostgreSqlPort = "5432";
 
     /// <summary>
     /// Reads a connection string in the syntax SqlClient and the other ADO.NET providers use: <c>key=value</c> pairs

@@ -5,8 +5,10 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Zonit.Extensions.Databases.EntityFrameworkCore;
 using Zonit.Extensions.Databases.SqlServer;
-using Zonit.Extensions.Databases.SqlServer.Migrations;
+using Zonit.Extensions.Databases.Migrations;
 
 namespace Zonit.Extensions.Databases.Tests;
 
@@ -145,22 +147,29 @@ public class PerContextConnectionTests
     }
 
     [Fact]
-    public void Copy_CopiesEveryProperty()
+    public void ContextSection_GoesOverTheSharedOptions_IncludingCodeAndProviderSettings()
     {
-        var original = new DatabaseOptions();
-        foreach (var property in typeof(DatabaseOptions).GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        var services = Services(With(Shared, new()
         {
-            object value = property.PropertyType == typeof(string) ? $"{property.Name}-value"
-                : property.PropertyType == typeof(int) ? 4321
-                : property.PropertyType == typeof(int?) ? 150
-                : throw new NotSupportedException($"Add a test value for {property.PropertyType} ({property.Name}).");
-            property.SetValue(original, value);
-        }
+            ["Database:Port"] = "1444",
+            ["Database:CompatibilityLevel"] = "150",
+            ["Database:Contexts:SecondContext:Name"] = "Market",
+        }));
+        services.AddDbSqlServer<FirstContext>(migration => migration.AutoMigrate = false);
+        services.AddDbSqlServer<SecondContext>(migration => migration.AutoMigrate = false);
+        services.Configure<SqlServerDatabaseOptions>(options => options.Parameters = "Encrypt=False");
 
-        var copy = ContextDatabaseOptions.Copy(original);
+        using var provider = services.BuildServiceProvider();
+        var shared = provider.GetRequiredService<IOptions<SqlServerDatabaseOptions>>().Value;
+        var second = ContextDatabaseOptions.For<SqlServerDatabaseOptions>(provider, typeof(SecondContext));
 
-        foreach (var property in typeof(DatabaseOptions).GetProperties(BindingFlags.Public | BindingFlags.Instance))
-            Assert.True(Equals(property.GetValue(original), property.GetValue(copy)), $"{property.Name} is not copied.");
+        Assert.NotSame(shared, second);
+        Assert.Equal("Market", second.Name);
+        Assert.Equal(shared.Server, second.Server);
+        Assert.Equal(1444, second.Port);
+        Assert.Equal(150, second.CompatibilityLevel);
+        Assert.Equal("Encrypt=False", second.Parameters);
+        Assert.Equal("App", shared.Name);
     }
 
     // === Helpers ===
