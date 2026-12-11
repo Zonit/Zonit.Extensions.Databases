@@ -64,6 +64,9 @@ The package major tracks .NET and EF Core:
 - **Soft-Delete Query Filter** - Soft-deleted rows are hidden by a named EF Core query filter; `WithDeleted()` / `OnlyDeleted()` per query
 - **Split Queries When Needed** - Queries that load collections are split; `AsSingleQuery()` / `AsSplitQuery()` per query
 - **Value Objects Support** - Automatic EF Core converters for `Title`, `Price`, `Culture`, etc.
+- **Extension Properties** - Load data from other services with one batched call per page, on the rows and on included related entities
+- **SQL Server and PostgreSQL** - The same repositories, queries and migrations on both providers
+- **Testing Helper** - Run your own context and repositories on SQLite in memory or a real server
 
 
 ## :star2: Quick Start
@@ -1199,7 +1202,11 @@ EF Core 11 changes that concern your own code rather than this library (see the
 - **Telemetry and log names** are `Zonit.Extensions.Databases` and `Zonit.Extensions.Databases.Migrations.MigrationGate`
   (see [Observability](#observability)).
 - **`AddDbMigration<TContext>()`** registers a startup migration for a context you register yourself, on any provider;
-  `AddDbMigrationSqlServer` forwards to it.
+  `AddDbMigrationSqlServer` forwards to it. `AddDatabaseExtension`, `ConfigureDatabaseMigrations` and `AddDbMigration`
+  are in `DatabaseServiceCollectionExtensions` (still namespace `Zonit.Extensions`); only a static call through the
+  old class name, `ServiceCollectionExtensions.AddDatabaseExtension(...)`, needs the new one.
+- **`SqlServerRepository<TEntity>`** lost its protected constructor `(IDbContextFactory<DbContext>, IServiceProvider,
+  bool)`; derive from `SqlServerRepository<TEntity, TContext>` or use the public constructor.
 - **`UpdateRangeAsync` returns `int`**, 0 when no row changed (was `int?`, `null`).
 - **Full-text terms are parameters.** `WhereFullText`/`WhereFreeText` used to put the term into the SQL as a literal, so
   every term compiled a new query and a new plan.
