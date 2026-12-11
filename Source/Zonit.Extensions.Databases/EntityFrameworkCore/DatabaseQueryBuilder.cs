@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Zonit.Extensions.Databases.EntityFrameworkCore;
 
@@ -808,20 +809,31 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         if (key is null)
             return result;
 
-        foreach (var property in key.Properties)
+        foreach (var (name, selector) in KeySelectors.GetValue(key, static key => [.. key.Properties.Select(KeySelector)]))
         {
-            if (orderings.Any(ordering => SortsBy(ordering.Expression, property.Name)))
+            if (orderings.Any(ordering => SortsBy(ordering.Expression, name)))
                 continue;
 
-            var parameter = Expression.Parameter(typeof(TEntity), "e");
-            Expression body = property.PropertyInfo is { } propertyInfo
-                ? Expression.Property(parameter, propertyInfo)
-                : Expression.Call(typeof(EF), nameof(EF.Property), [property.ClrType], parameter, Expression.Constant(property.Name));
-
-            result.Add(new OrderingInfo { Expression = Expression.Lambda(body, parameter), IsSecondary = true });
+            result.Add(new OrderingInfo { Expression = selector, IsSecondary = true });
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// The primary key's property selectors, built once per key of the model (a model lives as long as its context
+    /// type, so the table does not keep a discarded one alive).
+    /// </summary>
+    private static readonly ConditionalWeakTable<IKey, (string Name, LambdaExpression Selector)[]> KeySelectors = new();
+
+    private static (string Name, LambdaExpression Selector) KeySelector(IProperty property)
+    {
+        var parameter = Expression.Parameter(typeof(TEntity), "e");
+        Expression body = property.PropertyInfo is { } propertyInfo
+            ? Expression.Property(parameter, propertyInfo)
+            : Expression.Call(typeof(EF), nameof(EF.Property), [property.ClrType], parameter, Expression.Constant(property.Name));
+
+        return (property.Name, Expression.Lambda(body, parameter));
     }
 
     private static bool SortsBy(LambdaExpression ordering, string propertyName)

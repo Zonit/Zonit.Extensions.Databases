@@ -81,12 +81,21 @@ internal static class SoftDeleteExpressions
     }
 
     /// <summary>
-    /// <c>e =&gt; ((ISoftDeletable)e).DeletedAt != null</c>.
+    /// <c>e =&gt; ((ISoftDeletable)e).DeletedAt != null</c>, built once per entity type.
     /// </summary>
     public static Expression<Func<TEntity, bool>> Deleted<TEntity>()
+        => DeletedOf<TEntity>.Predicate;
+
+    [RequiresDynamicCode("Builds a lambda for a runtime entity type.")]
+    private static class DeletedOf<TEntity>
     {
-        var entity = Expression.Parameter(typeof(TEntity), "e");
-        return Expression.Lambda<Func<TEntity, bool>>(Expression.NotEqual(DeletedAt(entity), NullDeletedAt()), entity);
+        public static readonly Expression<Func<TEntity, bool>> Predicate = Build();
+
+        private static Expression<Func<TEntity, bool>> Build()
+        {
+            var entity = Expression.Parameter(typeof(TEntity), "e");
+            return Expression.Lambda<Func<TEntity, bool>>(Expression.NotEqual(DeletedAt(entity), NullDeletedAt()), entity);
+        }
     }
 
     // The interface cast is how EF Core translates a member of an implemented interface: it becomes the mapped column.
