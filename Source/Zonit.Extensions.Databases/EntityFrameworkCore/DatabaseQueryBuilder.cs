@@ -640,6 +640,7 @@ internal sealed class DatabaseQueryBuilder<TEntity> : QueryBuilderBase<TEntity>
         var entities = await ToListAsync(cancellationToken);
 
         // A custom IMappingService may still return null for an empty input, as its 1.1.x contract allowed.
+        // ?? []: a mapping service compiled against the 1.1.x contract may still return null.
         return MappingService.MapList<TDto>(entities) ?? [];
     }
 

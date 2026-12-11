@@ -41,7 +41,8 @@ public class ToListAsyncTests
     [Fact]
     public async Task CustomMappingServiceReturningNull_ToListAsyncOfDto_ReturnsEmptyList()
     {
-        // The 1.1.x IMappingService contract allowed null for an empty input; ToListAsync<TDto> still returns a list.
+        // The 1.1.x IMappingService contract allowed null for an empty input; a service compiled against it may still
+        // return null, and ToListAsync<TDto> still returns a list.
         var services = new ServiceCollection().AddSingleton<IMappingService, NullListMappingService>().BuildServiceProvider();
         var blogs = new MappedBlogRepository(BlogDatabase.CreateEmpty(), services);
 
@@ -109,6 +110,6 @@ public class ToListAsyncTests
     {
         public TDto? Map<TDto>(object? entity) => default;
 
-        public IReadOnlyList<TDto>? MapList<TDto>(IEnumerable<object>? entities) => null;
+        public IReadOnlyList<TDto> MapList<TDto>(IEnumerable<object> entities) => null!;
     }
 }

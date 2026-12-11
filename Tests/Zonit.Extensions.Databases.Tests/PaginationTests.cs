@@ -276,7 +276,7 @@ public sealed class PaginationTests : IDisposable
     {
         public TDto? Map<TDto>(object? entity) => entity is Entry e ? (TDto)(object)e.Name : default;
 
-        public IReadOnlyList<TDto>? MapList<TDto>(IEnumerable<object>? entities) => entities?.Select(Map<TDto>).ToList()!;
+        public IReadOnlyList<TDto> MapList<TDto>(IEnumerable<object> entities) => entities.Select(Map<TDto>).ToList()!;
     }
 
     private sealed class CommandLog : DbCommandInterceptor
