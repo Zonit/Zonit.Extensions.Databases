@@ -484,17 +484,19 @@ public class DeleteAsyncTests
     }
 
     /// <summary>
-    /// The compile-time guarantee: the soft-delete extensions bind only for an <see cref="ISoftDeletable"/> entity.
+    /// The compile-time guarantee: the soft-delete and restore extensions bind only for an <see cref="ISoftDeletable"/>
+    /// entity.
     /// </summary>
     [Fact]
     public void SoftDeleteExtensions_AreConstrainedToISoftDeletable()
     {
         var methods = typeof(SoftDeleteExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static);
 
-        Assert.Equal(4, methods.Length);
+        Assert.Equal(6, methods.Length);
+        Assert.Equal(2, methods.Count(m => m.Name == "RestoreAsync"));
         Assert.All(methods, m =>
         {
-            Assert.StartsWith("SoftDelete", m.Name, StringComparison.Ordinal);
+            Assert.True(m.Name.StartsWith("SoftDelete", StringComparison.Ordinal) || m.Name == "RestoreAsync", m.ToString());
             Assert.True(m.IsDefined(typeof(ExtensionAttribute)), m.ToString());
 
             var entity = Assert.Single(m.GetGenericArguments());
@@ -514,6 +516,10 @@ public class DeleteAsyncTests
         // let SoftDeleteAsync compile for any entity of a concrete repository.
         Assert.DoesNotContain(typeof(TestEntityRepository).GetMethods(), m => m.Name.StartsWith("SoftDelete", StringComparison.Ordinal));
         Assert.DoesNotContain(typeof(QueryBuilderBase<TestEntity>).GetMethods(), m => m.Name.StartsWith("SoftDelete", StringComparison.Ordinal));
+
+        // The same for RestoreAsync, which 11.0.0-preview.3 still had on the repository interface and class.
+        Assert.DoesNotContain(typeof(TestEntityRepository).GetMethods(), m => m.Name == "RestoreAsync");
+        Assert.DoesNotContain(typeof(IDatabaseRepository<>).GetMethods(), m => m.Name == "RestoreAsync");
     }
 
     #endregion

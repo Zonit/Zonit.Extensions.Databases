@@ -282,7 +282,7 @@ public abstract class DatabaseRepository<TEntity> : IDatabaseRepository<TEntity>
 
     // === SOFT DELETE ===
     // Explicit, so these unconstrained methods are not members of the repository class: applications call the
-    // SoftDeleteAsync extensions, which compile only for an ISoftDeletable entity. The type check stays for callers of
+    // SoftDeleteAsync and RestoreAsync extensions, which compile only for an ISoftDeletable entity. The type check stays for callers of
     // the interface.
 
     /// <inheritdoc />
@@ -378,7 +378,7 @@ public abstract class DatabaseRepository<TEntity> : IDatabaseRepository<TEntity>
     /// The row is looked up by its primary key ignoring only the <see cref="SoftDeleteQueryFilter.Name"/> filter, so
     /// other query filters (for example a tenant filter) still apply.
     /// </remarks>
-    public Task<bool> RestoreAsync(Guid id, CancellationToken cancellationToken = default)
+    Task<bool> ISoftDeleteProvider<TEntity>.RestoreAsync(Guid id, CancellationToken cancellationToken)
         => RestoreByKeyAsync(id, cancellationToken);
 
     /// <inheritdoc />
@@ -386,7 +386,7 @@ public abstract class DatabaseRepository<TEntity> : IDatabaseRepository<TEntity>
     /// The row is looked up by its primary key ignoring only the <see cref="SoftDeleteQueryFilter.Name"/> filter, so
     /// other query filters (for example a tenant filter) still apply.
     /// </remarks>
-    public Task<bool> RestoreAsync(int id, CancellationToken cancellationToken = default)
+    Task<bool> ISoftDeleteProvider<TEntity>.RestoreAsync(int id, CancellationToken cancellationToken)
         => RestoreByKeyAsync(id, cancellationToken);
 
     private async Task<bool> RestoreByKeyAsync(object id, CancellationToken cancellationToken)

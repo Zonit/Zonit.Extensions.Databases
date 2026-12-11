@@ -190,26 +190,6 @@ public interface IDatabaseRepository<TEntity> where TEntity : class
     /// <returns>True if the entity was deleted; false if it does not exist.</returns>
     Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default);
 
-    // === RESTORE ===
-
-    /// <summary>
-    /// Restores a soft-deleted entity by clearing DeletedAt timestamp.
-    /// </summary>
-    /// <param name="id">The entity ID.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>True if the entity was restored; false if it does not exist or is not deleted.</returns>
-    /// <exception cref="InvalidOperationException">The entity does not implement <see cref="ISoftDeletable"/>.</exception>
-    Task<bool> RestoreAsync(Guid id, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Restores a soft-deleted entity by clearing DeletedAt timestamp.
-    /// </summary>
-    /// <param name="id">The entity ID.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>True if the entity was restored; false if it does not exist or is not deleted.</returns>
-    /// <exception cref="InvalidOperationException">The entity does not implement <see cref="ISoftDeletable"/>.</exception>
-    Task<bool> RestoreAsync(int id, CancellationToken cancellationToken = default);
-
     // === QUERY METHODS (fluent API) ===
 
     /// <summary>

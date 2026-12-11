@@ -84,6 +84,48 @@ public static class SoftDeleteExtensions
         => Provider(repository).SoftDeleteAsync(id, cancellationToken);
 
     /// <summary>
+    /// Restores the soft-deleted entity with this integer ID: clears DeletedAt.
+    /// </summary>
+    /// <remarks>
+    /// The row is looked up by its primary key ignoring only the <see cref="SoftDeleteQueryFilter.Name"/> filter, so
+    /// other query filters (for example a tenant filter) still apply. Only DeletedAt is written.
+    /// </remarks>
+    /// <typeparam name="TEntity">The entity type; it has to implement <see cref="ISoftDeletable"/>.</typeparam>
+    /// <param name="repository">The repository.</param>
+    /// <param name="id">The entity ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True if the entity was restored; false if it does not exist or is not deleted.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="repository"/> is <see langword="null"/>.</exception>
+    /// <exception cref="NotSupportedException">The repository does not implement <see cref="ISoftDeleteProvider{TEntity}"/>.</exception>
+    public static Task<bool> RestoreAsync<TEntity>(
+        this IDatabaseRepository<TEntity> repository,
+        int id,
+        CancellationToken cancellationToken = default)
+        where TEntity : class, ISoftDeletable
+        => Provider(repository).RestoreAsync(id, cancellationToken);
+
+    /// <summary>
+    /// Restores the soft-deleted entity with this GUID ID: clears DeletedAt.
+    /// </summary>
+    /// <remarks>
+    /// The row is looked up by its primary key ignoring only the <see cref="SoftDeleteQueryFilter.Name"/> filter, so
+    /// other query filters (for example a tenant filter) still apply. Only DeletedAt is written.
+    /// </remarks>
+    /// <typeparam name="TEntity">The entity type; it has to implement <see cref="ISoftDeletable"/>.</typeparam>
+    /// <param name="repository">The repository.</param>
+    /// <param name="id">The entity ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True if the entity was restored; false if it does not exist or is not deleted.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="repository"/> is <see langword="null"/>.</exception>
+    /// <exception cref="NotSupportedException">The repository does not implement <see cref="ISoftDeleteProvider{TEntity}"/>.</exception>
+    public static Task<bool> RestoreAsync<TEntity>(
+        this IDatabaseRepository<TEntity> repository,
+        Guid id,
+        CancellationToken cancellationToken = default)
+        where TEntity : class, ISoftDeletable
+        => Provider(repository).RestoreAsync(id, cancellationToken);
+
+    /// <summary>
     /// Soft-deletes the entities the query selects: those matching the filter, after the ordering and the paging
     /// (<c>OrderBy</c>, <c>Skip</c>, <c>Take</c>), the same rows
     /// <see cref="IExecutableQuery{TEntity}.ToListAsync(CancellationToken)"/> returns.
