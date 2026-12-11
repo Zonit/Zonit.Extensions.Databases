@@ -1,6 +1,6 @@
 ---
 description: "Value-object columns: the types and lengths DatabaseContextBase maps by convention, reads that never fail on old data, and keeping an existing column when a property becomes a value object."
-globs: "**/*DbContext.cs"
+globs: "**/*DbContext.cs,**/*DatabaseContext.cs"
 ---
 
 # Value objects in the model

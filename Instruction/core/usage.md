@@ -1,6 +1,6 @@
 ---
 description: "Set-up: entity, DbContext on DatabaseContextBase, a repository over RepositoryContext, registration with AddDbSqlServer/AddDbPostgreSql and the Database configuration section."
-globs: "**/*Repository.cs,**/*DbContext.cs"
+globs: "**/*Repository.cs,**/*DbContext.cs,**/*DatabaseContext.cs"
 ---
 
 # Set-up: entity, context, repository, registration
