@@ -72,7 +72,7 @@ The package major tracks .NET and EF Core:
 
 ## :star2: Quick Start
 
-### 1. Create Repository (Simplified!)
+### 1. Create a Repository
 
 ```csharp
 // Single RepositoryContext<TContext> contains everything you need
@@ -131,7 +131,7 @@ row; existing rows are not changed), or keep the old mapping with `[NotMapped]` 
 How we model entities (naming, the value object for each column, keys, times, statuses) and which indexes to add or
 leave to EF Core: [`Instruction/core/entities.md`](Instruction/core/entities.md).
 
-### 3. DbContext Configuration (Simplified!)
+### 3. Configure the DbContext
 
 ```csharp
 internal class DatabaseContext(DbContextOptions<DatabaseContext> options) 
@@ -141,8 +141,7 @@ internal class DatabaseContext(DbContextOptions<DatabaseContext> options)
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        // Simplified table naming - replaces manual foreach loop
-        // Creates tables: [Zonit].[Examples.Blog], [Zonit].[Examples.User]
+        // Table naming: creates tables [Zonit].[Examples.Blog], [Zonit].[Examples.User]
         modelBuilder.SetPrefix("Zonit", "Examples");
 
         // Call base to auto-ignore extension properties (configurable via AutoIgnoreExtensionProperties).
@@ -174,30 +173,33 @@ var firstBlog = await repo.Where(x => x.Title == "Hello").GetFirstAsync();
 ### Eager Loading with Include / ThenInclude
 
 ```csharp
-// Single navigation property
-var blog = await repo
-    .Include(x => x.User)
-    .Where(x => x.Id == blogId)
+// Single navigation property (a relationship EF Core maps)
+var post = await posts
+    .Include(x => x.Blog)
+    .Where(x => x.Id == postId)
     .GetAsync();
 
 // ThenInclude for nested navigation
-var blog = await repo
-    .Include(x => x.User)
-        .ThenInclude(u => u.Organization)
-    .Where(x => x.Id == blogId)
+var post = await posts
+    .Include(x => x.Blog)
+        .ThenInclude(b => b.Category)
+    .Where(x => x.Id == postId)
     .GetAsync();
 
 // Collection includes - ThenInclude continues from each element, as in EF Core
-var blog = await repo
+var blog = await blogs
     .Include(x => x.Comments)
         .ThenInclude(c => c.Author)
     .GetAsync();
 
 // Filtered collection include
-var blog = await repo
+var blog = await blogs
     .Include(x => x.Comments.Where(c => c.IsApproved))
     .GetAsync();
 ```
+
+`Include` loads navigations from the database. An extension property such as `Blog.User` above is not one (the
+context ignores it): load it with `.Extension(x => x.User)` (see [Extension Properties](#bulb-extension-properties)).
 
 ### Ordering
 
@@ -526,13 +528,13 @@ await repo.RestoreAsync(blogId);
 | Implements `ISoftDeletable` | Hard delete (removes from DB) | Soft delete (sets `DeletedAt`, calls `OnSoftDelete()`) |
 | Does NOT implement `ISoftDeletable` | Hard delete | Does not compile (`CS0311`) |
 
-`SoftDeleteAsync` and `SoftDeleteRangeAsync` are extension methods (`SoftDeleteExtensions`) on `IDatabaseRepository<T>`
-and the query interfaces, so they work on your own repository interface (`IBlogRepository : IDatabaseRepository<Blog>`)
-and after `Where`, `Include`, `OrderBy`, `Skip` and `Take`. They call the provider through `ISoftDeleteProvider<T>` and
-`ISoftDeleteRangeProvider<T>`, which the SQL Server repositories implement; on another implementation they throw
-`NotSupportedException`. A mock of your repository interface needs that interface too (Moq:
-`mock.As<ISoftDeleteProvider<Blog>>()`). Up to 1.1.x `DeleteAsync` soft-deleted `ISoftDeletable` entities; see
-*Upgrading to 11.0* below.
+`SoftDeleteAsync`, `SoftDeleteRangeAsync` and `RestoreAsync` are extension methods (`SoftDeleteExtensions`) on
+`IDatabaseRepository<T>`, so they work on your own repository interface (`IBlogRepository : IDatabaseRepository<Blog>`);
+`SoftDeleteRangeAsync` also works after `Where`, `Include`, `OrderBy`, `Skip` and `Take`. They call the provider
+through `ISoftDeleteProvider<T>` and `ISoftDeleteRangeProvider<T>`, which the repositories of both providers implement;
+on another implementation they throw `NotSupportedException`. A mock of your repository interface needs that interface
+too (Moq: `mock.As<ISoftDeleteProvider<Blog>>()`). Up to 1.1.x `DeleteAsync` soft-deleted `ISoftDeletable` entities;
+see *Upgrading to 11.0* below.
 
 ### Soft-Deleted Rows Are Hidden
 
@@ -747,7 +749,7 @@ These are conventions, so your own configuration of a property wins, for example
 // RepositoryContext<DatabaseContext> and startup migrations
 builder.Services.AddDbSqlServer<DatabaseContext>();
 
-// Register repository - IServiceProvider is optional now!
+// Register the repository: its one dependency, RepositoryContext<DatabaseContext>, comes from AddDbSqlServer
 builder.Services.AddTransient<IBlogRepository, BlogRepository>();
 ```
 

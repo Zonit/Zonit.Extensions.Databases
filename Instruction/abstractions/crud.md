@@ -39,12 +39,14 @@ bool marked   = await repo.SoftDeleteAsync(id);        // sets DeletedAt, calls 
 bool restored = await repo.RestoreAsync(id);           // clears DeletedAt
 ```
 
-- `SoftDeleteAsync`/`SoftDeleteRangeAsync` are extension methods that compile only for `ISoftDeletable` entities
-  (CS0311 otherwise). They work on your own repository interface and after `Where`/`OrderBy`/`Skip`/`Take`.
+- `SoftDeleteAsync`/`SoftDeleteRangeAsync` and `RestoreAsync` are extension methods that compile only for
+  `ISoftDeletable` entities (CS0311 otherwise). They work on your own repository interface, and the range methods
+  after `Where`/`OrderBy`/`Skip`/`Take`.
 - A second soft delete keeps the first `DeletedAt` and returns `false`.
 - 1.1.x `DeleteAsync(x)` soft-deleted `ISoftDeletable` rows and `DeleteAsync(x, forceDelete: true)` removed them. In
   11.x `DeleteAsync(x)` removes the row: write `SoftDeleteAsync(x)` where the row must stay.
-- Moq: a mock of `IBlogRepository` needs `mock.As<ISoftDeleteProvider<Blog>>()` for `SoftDeleteAsync`.
+- Moq: a mock of `IBlogRepository` needs `mock.As<ISoftDeleteProvider<Blog>>()` for `SoftDeleteAsync` and
+  `RestoreAsync`.
 
 ## Bulk
 
