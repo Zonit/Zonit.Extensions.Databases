@@ -2,9 +2,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using System.Diagnostics.CodeAnalysis;
-using Zonit.Extensions.Databases.Migrations;
-
-namespace Zonit.Extensions.Databases.SqlServer.Backgrounds;
+namespace Zonit.Extensions.Databases.Migrations;
 
 /// <summary>
 /// Hosted service that applies pending migrations in the background (<see cref="MigrationMode.Background"/>).
@@ -22,8 +20,10 @@ namespace Zonit.Extensions.Databases.SqlServer.Backgrounds;
 /// (<see cref="MigrationScheduler"/>) while the host starts its services in registration order.
 /// </para>
 /// <para>
-/// Consumers locate this type by name (<c>Zonit.Extensions.Databases.SqlServer.Backgrounds.MigrationEvent`1</c>) to
-/// migrate before startup; keep the name. It is used only in <see cref="MigrationMode.Background"/>.
+/// Code that locates this type by name to migrate before startup finds it as
+/// <c>Zonit.Extensions.Databases.Migrations.MigrationEvent`1</c> (until 11.0.0-preview.3 it was in the
+/// <c>Zonit.Extensions.Databases.SqlServer.Backgrounds</c> namespace, also for PostgreSQL). It is used only in
+/// <see cref="MigrationMode.Background"/>; <see cref="MigrationMode.Gated"/> makes such code unnecessary.
 /// </para>
 /// <para>
 /// EF Core migrations are not supported with NativeAOT. Use migration bundles for AOT scenarios.

@@ -11,7 +11,6 @@ using System.Diagnostics.Metrics;
 using Zonit.Extensions.Databases;
 using Zonit.Extensions.Databases.EntityFrameworkCore;
 using Zonit.Extensions.Databases.Migrations;
-using Zonit.Extensions.Databases.SqlServer.Backgrounds;
 
 namespace Zonit.Extensions;
 

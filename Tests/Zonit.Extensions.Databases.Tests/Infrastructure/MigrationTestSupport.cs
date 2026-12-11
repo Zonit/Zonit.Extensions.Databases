@@ -344,7 +344,7 @@ public sealed class LogCollector : ILoggerProvider
 public sealed class MigrationsBeforeStartWorkaround(IServiceProvider services, ILogger<MigrationsBeforeStartWorkaround> logger)
     : IHostedService
 {
-    public const string MigrationEventTypeName = "Zonit.Extensions.Databases.SqlServer.Backgrounds.MigrationEvent`1";
+    public const string MigrationEventTypeName = "Zonit.Extensions.Databases.Migrations.MigrationEvent`1";
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {

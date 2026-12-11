@@ -185,12 +185,12 @@ public class MigrationTests
     // === Consumer workaround that migrates before start (Stand's AddDatabaseMigrationsBeforeStart) ===
 
     [Fact]
-    public async Task Background_KeepsTheMigrationEventTypeName()
+    public async Task Background_MigrationEventHasTheDocumentedTypeName()
     {
         using var database = new SqliteTestDatabase();
         using var host = Build<MigratingDbContext>(database, MigrationMode.Background);
 
-        // Consumers locate it by name (see MigrationsBeforeStartWorkaround); keep the name stable.
+        // Consumers locate it by name (see MigrationsBeforeStartWorkaround); the name is documented in its remarks.
         var migration = Assert.Single(host.Services.GetServices<IHostedService>());
         Assert.Equal(MigrationsBeforeStartWorkaround.MigrationEventTypeName, migration.GetType().GetGenericTypeDefinition().FullName);
     }

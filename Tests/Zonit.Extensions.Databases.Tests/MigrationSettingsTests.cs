@@ -13,7 +13,7 @@ namespace Zonit.Extensions.Databases.Tests;
 /// </summary>
 public class MigrationSettingsTests
 {
-    private const string Backgrounds = "Zonit.Extensions.Databases.SqlServer.Backgrounds.";
+    private const string MigrationsNamespace = "Zonit.Extensions.Databases.Migrations.";
 
     [Fact]
     public void BuiltInDefault_IsGated()
@@ -247,8 +247,8 @@ public class MigrationSettingsTests
     private static MigrationMode ModeOf(IHostedService service)
         => service.GetType().GetGenericTypeDefinition().FullName switch
         {
-            Backgrounds + "GatedMigrationEvent`1" => MigrationMode.Gated,
-            Backgrounds + "BlockingMigrationEvent`1" => MigrationMode.Blocking,
+            MigrationsNamespace + "GatedMigrationEvent`1" => MigrationMode.Gated,
+            MigrationsNamespace + "BlockingMigrationEvent`1" => MigrationMode.Blocking,
             MigrationsBeforeStartWorkaround.MigrationEventTypeName => MigrationMode.Background,
             var name => throw new InvalidOperationException($"Unexpected hosted service {name}."),
         };
