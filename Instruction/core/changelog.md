@@ -4,6 +4,13 @@ description: "Release notes of the 11.0 line: what each preview added or changed
 
 # Changelog
 
+## 11.0.0-preview.4
+
+- New guide `entities.md`: entities in our style (naming, the value object per column, a provider-generated `Guid`
+  key, UTC `…At` times, a status enum instead of deleting rows) and which indexes to add or leave to EF Core.
+- The core guides also apply to `*DatabaseContext.cs` files, not only `*DbContext.cs`.
+- No API change.
+
 ## 11.0.0-preview.3
 
 - The packages install these AI-assistant docs into the consuming repository at build time: `.zonit/extensions/databases/`,

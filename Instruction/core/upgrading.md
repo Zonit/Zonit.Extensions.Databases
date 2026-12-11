@@ -55,3 +55,7 @@ parameter simply do not compile. Then check:
 ## From 11.0.0-preview.2
 
 No API change. The packages ship these AI-assistant docs.
+
+## From 11.0.0-preview.3
+
+No API change. New guide: entities.md.

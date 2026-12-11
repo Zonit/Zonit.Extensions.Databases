@@ -218,7 +218,7 @@
         if (docs.Count == 0) { Changed = false; return true; }
 
         // Reading order: set-up first, history last; a doc this list does not know goes after the known ones.
-        string[] order = { "usage", "queries", "pages", "crud", "extensions", "value-objects", "migrations",
+        string[] order = { "usage", "entities", "queries", "pages", "crud", "extensions", "value-objects", "migrations",
                            "sqlserver", "postgresql", "testing", "upgrading", "changelog" };
         docs.Sort((x, y) =>
         {

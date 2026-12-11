@@ -128,6 +128,9 @@ migration for it. Either add that migration (the foreign key cannot be created w
 row; existing rows are not changed), or keep the old mapping with `[NotMapped]` on the navigation or
 `modelBuilder.Entity<Post>().Ignore(p => p.Blog)`.
 
+How we model entities (naming, the value object for each column, keys, times, statuses) and which indexes to add or
+leave to EF Core: [`Instruction/core/entities.md`](Instruction/core/entities.md).
+
 ### 3. DbContext Configuration (Simplified!)
 
 ```csharp
